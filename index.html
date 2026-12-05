@@ -1,0 +1,660 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Conway's Game of Life</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Bricolage+Grotesque:opsz,wght@12..96,600;12..96,800&family=IBM+Plex+Mono:wght@400;500&family=IBM+Plex+Sans:wght@400;500;600&display=swap" rel="stylesheet">
+<style>
+/* Layout idea: one lab-notebook column of prose (~66ch) with the board,
+   the rule tester and the chart breaking out as ruled "specimen" panels. */
+:root {
+  --bg: #eef2ee;
+  --surface: #f9fbf8;
+  --ink: #17231f;
+  --muted: #58675f;
+  --line: #cdd6cf;
+  --accent: #c2255c;
+  --font-display: "Bricolage Grotesque", "Avenir Next", "Segoe UI", sans-serif;
+  --font-body: "IBM Plex Sans", "Helvetica Neue", Arial, sans-serif;
+  --font-mono: "IBM Plex Mono", ui-monospace, Menlo, Consolas, monospace;
+  color-scheme: light;
+}
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme="light"]) {
+    --bg: #0f1614;
+    --surface: #17201d;
+    --ink: #e4ece6;
+    --muted: #94a39b;
+    --line: #2a3833;
+    --accent: #ff7aa8;
+    color-scheme: dark;
+  }
+}
+:root[data-theme="dark"] {
+  --bg: #0f1614;
+  --surface: #17201d;
+  --ink: #e4ece6;
+  --muted: #94a39b;
+  --line: #2a3833;
+  --accent: #ff7aa8;
+  color-scheme: dark;
+}
+
+* { box-sizing: border-box; }
+html { -webkit-text-size-adjust: 100%; }
+body {
+  margin: 0;
+  background: var(--bg);
+  color: var(--ink);
+  font: 400 17px/1.6 var(--font-body);
+}
+main {
+  max-width: 960px;
+  margin: 0 auto;
+  padding: 48px 20px 80px;
+  display: flex;
+  flex-direction: column;
+  gap: 56px;
+}
+section, header { display: flex; flex-direction: column; gap: 16px; }
+h1, h2, h3 { font-family: var(--font-display); text-wrap: balance; margin: 0; line-height: 1.1; }
+h1 { font-size: clamp(2.4rem, 7vw, 4rem); font-weight: 800; letter-spacing: -0.02em; }
+h2 { font-size: 1.75rem; font-weight: 800; letter-spacing: -0.01em; }
+h3 { font-size: 1.1rem; font-weight: 600; margin-top: 8px; }
+p, ul, ol { margin: 0; max-width: 66ch; }
+ul, ol { padding-left: 1.2em; display: flex; flex-direction: column; gap: 6px; }
+.lede { font-size: 1.2rem; line-height: 1.5; }
+.muted { color: var(--muted); }
+a { color: var(--accent); }
+code, .mono { font-family: var(--font-mono); font-size: 0.92em; }
+:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+
+.tag {
+  align-self: flex-start;
+  font-family: var(--font-mono);
+  font-size: 0.85rem;
+  border: 1px solid var(--ink);
+  padding: 2px 8px;
+}
+
+/* Panels */
+.panel {
+  background: var(--surface);
+  border: 1px solid var(--line);
+  padding: 16px;
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+}
+
+/* Board */
+#board {
+  display: block;
+  width: 100%;
+  height: auto;
+  border: 1px solid var(--line);
+  background: var(--bg);
+  touch-action: none;
+  cursor: crosshair;
+}
+.controls { display: flex; flex-wrap: wrap; gap: 10px; align-items: center; }
+button, select {
+  font: 500 0.95rem var(--font-body);
+  color: var(--ink);
+  background: var(--bg);
+  border: 1px solid var(--ink);
+  padding: 7px 14px;
+  border-radius: 0;
+  cursor: pointer;
+}
+button:hover, select:hover { background: var(--line); }
+button.primary { background: var(--ink); color: var(--bg); min-width: 5.5em; }
+button.primary:hover { background: var(--accent); border-color: var(--accent); }
+.field { display: flex; align-items: center; gap: 8px; font-size: 0.95rem; }
+input[type="range"] { accent-color: var(--accent); width: 130px; }
+.stats {
+  display: flex; flex-wrap: wrap; gap: 8px 28px;
+  font-family: var(--font-mono); font-size: 0.9rem;
+  font-variant-numeric: tabular-nums;
+}
+.stats b { font-weight: 500; }
+.stats span span { color: var(--muted); }
+.legend { display: flex; flex-wrap: wrap; gap: 6px 20px; font-size: 0.88rem; color: var(--muted); }
+.swatch { display: inline-block; width: 10px; height: 10px; margin-right: 6px; vertical-align: baseline; }
+.swatch.live { background: var(--ink); }
+.swatch.born { background: var(--accent); }
+.swatch.dot { background: var(--accent); border-radius: 50%; }
+
+/* Rule tester */
+.tester { display: flex; flex-wrap: wrap; gap: 24px; align-items: center; }
+.hood { display: grid; grid-template-columns: repeat(3, 44px); gap: 4px; }
+.hood button {
+  width: 44px; height: 44px; padding: 0;
+  background: var(--bg); border: 1px solid var(--line);
+}
+.hood button[aria-pressed="true"] { background: var(--ink); border-color: var(--ink); }
+.hood button.centre { border: 2px solid var(--accent); }
+.verdict { flex: 1 1 240px; display: flex; flex-direction: column; gap: 6px; }
+.verdict strong { font-family: var(--font-display); font-size: 1.4rem; }
+.verdict strong.alive { color: var(--accent); }
+
+/* Rules list */
+.rules { list-style: none; padding: 0; gap: 0; border-top: 1px solid var(--line); max-width: 66ch; }
+.rules li { display: grid; grid-template-columns: 7.5em 1fr; gap: 12px; padding: 10px 0; border-bottom: 1px solid var(--line); }
+.rules li b { font-family: var(--font-mono); font-weight: 500; font-size: 0.92rem; }
+
+/* Math */
+.math { overflow-x: auto; padding: 6px 0; max-width: 66ch; }
+math { font-size: 1.15em; }
+.split { display: flex; flex-wrap: wrap; gap: 28px; align-items: flex-start; }
+.split > .text { flex: 1 1 320px; display: flex; flex-direction: column; gap: 16px; min-width: 0; }
+figure { margin: 0; flex: 0 1 340px; }
+figure svg { display: block; width: 100%; height: auto; }
+figcaption { font-size: 0.88rem; color: var(--muted); margin-top: 8px; }
+.chart text { font-family: var(--font-mono); font-size: 11px; fill: var(--muted); }
+.chart .axis { stroke: var(--ink); stroke-width: 1; }
+.chart .grid { stroke: var(--line); stroke-width: 1; }
+.chart .diag { stroke: var(--muted); stroke-width: 1; stroke-dasharray: 4 4; }
+.chart .curve { stroke: var(--ink); stroke-width: 2; fill: none; }
+.chart .fixed { fill: var(--surface); stroke: var(--ink); stroke-width: 1.5; }
+.chart .you { fill: var(--accent); }
+.chart text.strong { fill: var(--ink); }
+
+/* Code */
+.code { overflow-x: auto; }
+pre { margin: 0; font-family: var(--font-mono); font-size: 0.85rem; line-height: 1.55; }
+.code-head { display: flex; justify-content: space-between; align-items: center; gap: 12px; flex-wrap: wrap; }
+
+footer { font-size: 0.88rem; color: var(--muted); border-top: 1px solid var(--line); padding-top: 16px; }
+
+@media (max-width: 480px) {
+  body { font-size: 16px; }
+  main { padding: 28px 16px 56px; gap: 44px; }
+  .panel { padding: 12px; }
+  .rules li { grid-template-columns: 1fr; gap: 2px; }
+}
+</style>
+</head>
+<body>
+<main>
+
+<header>
+  <span class="tag">B3/S23</span>
+  <h1>Conway's Game of Life</h1>
+  <p class="lede">A grid of cells, each alive or dead, and one rule that looks only at a cell's eight neighbours. From that rule come gliders, guns, clocks and, in principle, any computation at all.</p>
+  <p class="muted">John Conway devised it in 1970. It has no players: you choose the starting pattern, and the rule does the rest.</p>
+</header>
+
+<section aria-labelledby="play-h">
+  <h2 id="play-h">Play it</h2>
+  <div class="panel">
+    <canvas id="board" aria-label="Game of Life board. Click or drag to draw cells."></canvas>
+    <div class="controls">
+      <button id="btn-play" class="primary" type="button">Pause</button>
+      <button id="btn-step" type="button">Step once</button>
+      <button id="btn-random" type="button">Fill at random</button>
+      <button id="btn-clear" type="button">Clear</button>
+      <label class="field" for="sel-pattern">Pattern
+        <select id="sel-pattern">
+          <option value="gun">Gosper glider gun</option>
+          <option value="glider">Glider</option>
+          <option value="lwss">Lightweight spaceship</option>
+          <option value="pulsar">Pulsar (period 3)</option>
+          <option value="rpent">R-pentomino</option>
+          <option value="acorn">Acorn</option>
+        </select>
+      </label>
+      <label class="field" for="rng-speed">Speed
+        <input id="rng-speed" type="range" min="1" max="60" value="12">
+        <span class="mono" id="out-speed">12/s</span>
+      </label>
+    </div>
+    <div class="stats" aria-live="off">
+      <span><span>generation</span> <b id="out-gen">0</b></span>
+      <span><span>alive</span> <b id="out-pop">0</b></span>
+      <span><span>density</span> <b id="out-den">0.0%</b></span>
+    </div>
+    <div class="legend">
+      <span><i class="swatch born"></i>born this generation</span>
+      <span><i class="swatch live"></i>survived</span>
+      <span>Click or drag on the board to draw. The edges wrap around.</span>
+    </div>
+  </div>
+</section>
+
+<section aria-labelledby="rules-h">
+  <h2 id="rules-h">The rule</h2>
+  <p>Time moves in steps called generations. At each step every cell counts how many of its eight neighbours are alive, and all cells update at once.</p>
+  <ul class="rules">
+    <li><b>0 or 1</b><span>A live cell dies of isolation.</span></li>
+    <li><b>2</b><span>Nothing changes: a live cell stays alive, a dead cell stays dead.</span></li>
+    <li><b>3</b><span>The cell is alive next generation. A dead cell is born, a live one survives.</span></li>
+    <li><b>4 to 8</b><span>A live cell dies of overcrowding.</span></li>
+  </ul>
+  <p>The shorthand B3/S23 says the same thing: <b>b</b>irth on 3 neighbours, <b>s</b>urvival on 2 or 3.</p>
+
+  <div class="panel">
+    <h3 style="margin:0">Try a neighbourhood</h3>
+    <div class="tester">
+      <div class="hood" id="hood" role="group" aria-label="Three by three neighbourhood. Toggle cells."></div>
+      <div class="verdict">
+        <span class="mono muted" id="hood-count"></span>
+        <strong id="hood-verdict"></strong>
+        <span class="muted" id="hood-why"></span>
+      </div>
+    </div>
+    <p class="muted" style="font-size:.88rem">Toggle any square. The outlined centre square is the cell being judged.</p>
+  </div>
+</section>
+
+<section aria-labelledby="math-h">
+  <h2 id="math-h">The math</h2>
+
+  <h3>A function on the grid</h3>
+  <p>Write the state at generation <i>t</i> as a function <i>s<sub>t</sub></i> that gives each cell <i>x</i> of the integer grid ℤ² a value of 0 (dead) or 1 (alive). The neighbour count is a sum over the eight offsets <i>N</i> = {−1, 0, 1}² without (0, 0):</p>
+  <div class="math">
+    <math display="block"><mrow>
+      <msub><mi>n</mi><mi>t</mi></msub><mo>(</mo><mi>x</mi><mo>)</mo><mo>=</mo>
+      <munder><mo>∑</mo><mrow><mi>d</mi><mo>∈</mo><mi>N</mi></mrow></munder>
+      <msub><mi>s</mi><mi>t</mi></msub><mo>(</mo><mi>x</mi><mo>+</mo><mi>d</mi><mo>)</mo>
+    </mrow></math>
+  </div>
+  <p>The whole game is then one line:</p>
+  <div class="math">
+    <math display="block"><mrow>
+      <msub><mi>s</mi><mrow><mi>t</mi><mo>+</mo><mn>1</mn></mrow></msub><mo>(</mo><mi>x</mi><mo>)</mo><mo>=</mo>
+      <mo stretchy="true">{</mo>
+      <mtable columnalign="left left">
+        <mtr><mtd><mn>1</mn></mtd><mtd><mtext>if </mtext><msub><mi>n</mi><mi>t</mi></msub><mo>(</mo><mi>x</mi><mo>)</mo><mo>=</mo><mn>3</mn></mtd></mtr>
+        <mtr><mtd><msub><mi>s</mi><mi>t</mi></msub><mo>(</mo><mi>x</mi><mo>)</mo></mtd><mtd><mtext>if </mtext><msub><mi>n</mi><mi>t</mi></msub><mo>(</mo><mi>x</mi><mo>)</mo><mo>=</mo><mn>2</mn></mtd></mtr>
+        <mtr><mtd><mn>0</mn></mtd><mtd><mtext>otherwise</mtext></mtd></mtr>
+      </mtable>
+    </mrow></math>
+  </div>
+  <p>With Iverson brackets, where [<i>P</i>] is 1 when <i>P</i> is true and 0 when it is false, it becomes plain arithmetic:</p>
+  <div class="math">
+    <math display="block"><mrow>
+      <msub><mi>s</mi><mrow><mi>t</mi><mo>+</mo><mn>1</mn></mrow></msub><mo>=</mo>
+      <mo>[</mo><msub><mi>n</mi><mi>t</mi></msub><mo>=</mo><mn>3</mn><mo>]</mo>
+      <mo>+</mo>
+      <msub><mi>s</mi><mi>t</mi></msub><mo>·</mo>
+      <mo>[</mo><msub><mi>n</mi><mi>t</mi></msub><mo>=</mo><mn>2</mn><mo>]</mo>
+    </mrow></math>
+  </div>
+
+  <h3>Counting is a convolution</h3>
+  <p>The neighbour count is the grid convolved with a 3×3 kernel that has a hole in the middle. This is how fast implementations compute a whole generation in one array operation.</p>
+  <div class="math">
+    <math display="block"><mrow>
+      <msub><mi>n</mi><mi>t</mi></msub><mo>=</mo><mi>K</mi><mo>∗</mo><msub><mi>s</mi><mi>t</mi></msub>
+      <mo>,</mo><mspace width="1em"></mspace>
+      <mi>K</mi><mo>=</mo>
+      <mo>[</mo>
+      <mtable>
+        <mtr><mtd><mn>1</mn></mtd><mtd><mn>1</mn></mtd><mtd><mn>1</mn></mtd></mtr>
+        <mtr><mtd><mn>1</mn></mtd><mtd><mn>0</mn></mtd><mtd><mn>1</mn></mtd></mtr>
+        <mtr><mtd><mn>1</mn></mtd><mtd><mn>1</mn></mtd><mtd><mn>1</mn></mtd></mtr>
+      </mtable>
+      <mo>]</mo>
+    </mrow></math>
+  </div>
+
+  <h3>One rule out of very many</h3>
+  <p>A cell and its neighbours can be in 2<sup>9</sup> = 512 configurations, and a rule picks 0 or 1 for each, so there are 2<sup>512</sup> ≈ 1.3 × 10<sup>154</sup> possible two-state rules on this neighbourhood. Rules that, like Life, depend only on the cell's own state and its neighbour count number 2<sup>18</sup> = 262,144. Most of them either freeze or boil into noise. Life sits on the narrow edge between the two.</p>
+
+  <h3>Why averages fail</h3>
+  <div class="split">
+    <div class="text">
+      <p>Suppose every cell were alive independently with probability <i>p</i>. A cell is alive next step if it has exactly 3 live neighbours, or if it is alive now and has exactly 2. Adding those binomial probabilities and simplifying gives the mean-field map:</p>
+      <div class="math">
+        <math display="block"><mrow>
+          <msup><mi>p</mi><mo>′</mo></msup><mo>=</mo>
+          <mn>28</mn><mspace width="0.2em"></mspace>
+          <msup><mi>p</mi><mn>3</mn></msup>
+          <msup><mrow><mo>(</mo><mn>1</mn><mo>−</mo><mi>p</mi><mo>)</mo></mrow><mn>5</mn></msup>
+          <mo>(</mo><mn>3</mn><mo>−</mo><mi>p</mi><mo>)</mo>
+        </mrow></math>
+      </div>
+      <p>This map has a stable fixed point near <span id="fp-hi">0.37</span>, so it predicts a board that settles with over a third of its cells alive. Real random boards settle near 3%. The independence assumption is wrong: Life organises cells into blocks, blinkers and gliders, and that structure is the whole story.</p>
+    </div>
+    <figure>
+      <svg class="chart" id="chart" viewBox="0 0 320 300" role="img" aria-label="Mean-field map of next density against current density, with the live board plotted as a dot."></svg>
+      <figcaption>Solid: the mean-field prediction. Dashed: no change. <i class="swatch dot"></i>The dot is the board above, plotted as its density now against its density one generation later.</figcaption>
+    </figure>
+  </div>
+
+  <h3>Speed limits</h3>
+  <p>Information moves at most one cell per generation, a speed written <i>c</i>. Moving patterns are slower. It is proved that no spaceship beats <i>c</i>/2 horizontally or vertically, or <i>c</i>/4 diagonally. The lightweight spaceship reaches the first bound and the glider reaches the second: it moves one cell diagonally every 4 generations.</p>
+
+  <h3>What cannot be known</h3>
+  <ul>
+    <li><b>Life is Turing complete.</b> Glider streams act as signals and their collisions as logic gates, so a Life pattern can run any program.</li>
+    <li><b>Its future is undecidable.</b> Because of that, no algorithm can take an arbitrary starting pattern and say whether it will ever die out. That question is the halting problem.</li>
+    <li><b>Its past is lost.</b> Many patterns lead to the same successor, so the rule cannot be run backwards. Some patterns, called Gardens of Eden, have no predecessor at all and can only ever be a starting position.</li>
+    <li><b>Growth can be unbounded.</b> Conway offered $50 for a proof either way. Bill Gosper's glider gun, the default pattern above, won it in 1970 by firing a new glider every 30 generations.</li>
+  </ul>
+</section>
+
+<section aria-labelledby="code-h">
+  <h2 id="code-h">The JavaScript</h2>
+  <p>This is the function running the board on this page, printed from the live source. The grid is a flat array of 0s and 1s, and the modulo arithmetic makes the edges wrap.</p>
+  <div class="panel">
+    <div class="code-head">
+      <span class="mono muted">nextGeneration(cells, cols, rows)</span>
+      <button id="btn-copy" type="button">Copy code</button>
+    </div>
+    <div class="code"><pre id="code"></pre></div>
+  </div>
+</section>
+
+<footer>The Game of Life first reached the public in Martin Gardner's Mathematical Games column, Scientific American, October 1970.</footer>
+
+</main>
+
+<script>
+// ---------- The rule ----------
+function nextGeneration(cells, cols, rows) {
+  const next = new Uint8Array(cells.length);
+  for (let y = 0; y < rows; y++) {
+    const up = ((y + rows - 1) % rows) * cols;
+    const mid = y * cols;
+    const down = ((y + 1) % rows) * cols;
+    for (let x = 0; x < cols; x++) {
+      const l = (x + cols - 1) % cols;
+      const r = (x + 1) % cols;
+      const n =
+        cells[up + l] + cells[up + x] + cells[up + r] +
+        cells[mid + l] + cells[mid + r] +
+        cells[down + l] + cells[down + x] + cells[down + r];
+      // Birth on exactly 3 neighbours, survival on 2 or 3.
+      next[mid + x] = n === 3 || (n === 2 && cells[mid + x]) ? 1 : 0;
+    }
+  }
+  return next;
+}
+
+(function () {
+  'use strict';
+  const $ = (id) => document.getElementById(id);
+
+  // ---------- Board state ----------
+  const narrow = window.innerWidth < 600;
+  const COLS = narrow ? 48 : 96;
+  const ROWS = narrow ? 40 : 56;
+  const PX = narrow ? 16 : 20; // internal pixels per cell
+  let cells = new Uint8Array(COLS * ROWS);
+  let prev = cells.slice();
+  let generation = 0;
+  let playing = !window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+  let speed = 12;
+
+  const PATTERNS = {
+    glider: ['.O.', '..O', 'OOO'],
+    lwss: ['.O..O', 'O....', 'O...O', 'OOOO.'],
+    rpent: ['.OO', 'OO.', '.O.'],
+    acorn: ['.O.....', '...O...', 'OO..OOO'],
+    pulsar: [
+      '..OOO...OOO..', '.............', 'O....O.O....O', 'O....O.O....O',
+      'O....O.O....O', '..OOO...OOO..', '.............', '..OOO...OOO..',
+      'O....O.O....O', 'O....O.O....O', 'O....O.O....O', '.............',
+      '..OOO...OOO..'
+    ],
+    gun: [
+      '........................O...........',
+      '......................O.O...........',
+      '............OO......OO............OO',
+      '...........O...O....OO............OO',
+      'OO........O.....O...OO..............',
+      'OO........O...O.OO....O.O...........',
+      '..........O.....O.......O...........',
+      '...........O...O....................',
+      '............OO......................'
+    ]
+  };
+
+  function loadPattern(name) {
+    const rowsText = PATTERNS[name];
+    cells = new Uint8Array(COLS * ROWS);
+    const w = rowsText[0].length, h = rowsText.length;
+    // The gun sits near the top-left so its gliders have room to fly.
+    const ox = name === 'gun' ? Math.max(1, Math.floor((COLS - w) / 6)) : Math.floor((COLS - w) / 2);
+    const oy = name === 'gun' ? 4 : Math.floor((ROWS - h) / 2);
+    for (let y = 0; y < h; y++)
+      for (let x = 0; x < w; x++)
+        if (rowsText[y][x] === 'O') cells[(oy + y) * COLS + ox + x] = 1;
+    prev = cells.slice();
+    generation = 0;
+    render();
+  }
+
+  // ---------- Drawing ----------
+  const canvas = $('board');
+  canvas.width = COLS * PX;
+  canvas.height = ROWS * PX;
+  const ctx = canvas.getContext('2d');
+  let colors = {};
+  function readColors() {
+    const cs = getComputedStyle(document.documentElement);
+    colors = {
+      bg: cs.getPropertyValue('--bg').trim(),
+      line: cs.getPropertyValue('--line').trim(),
+      ink: cs.getPropertyValue('--ink').trim(),
+      accent: cs.getPropertyValue('--accent').trim()
+    };
+  }
+
+  function draw() {
+    ctx.fillStyle = colors.bg;
+    ctx.fillRect(0, 0, canvas.width, canvas.height);
+    ctx.strokeStyle = colors.line;
+    ctx.lineWidth = 1;
+    ctx.globalAlpha = 0.6;
+    ctx.beginPath();
+    for (let x = 1; x < COLS; x++) { ctx.moveTo(x * PX + 0.5, 0); ctx.lineTo(x * PX + 0.5, canvas.height); }
+    for (let y = 1; y < ROWS; y++) { ctx.moveTo(0, y * PX + 0.5); ctx.lineTo(canvas.width, y * PX + 0.5); }
+    ctx.stroke();
+    ctx.globalAlpha = 1;
+    for (const born of [false, true]) {
+      ctx.fillStyle = born ? colors.accent : colors.ink;
+      for (let y = 0; y < ROWS; y++)
+        for (let x = 0; x < COLS; x++) {
+          const i = y * COLS + x;
+          if (cells[i] && (!prev[i]) === born) ctx.fillRect(x * PX + 2, y * PX + 2, PX - 3, PX - 3);
+        }
+    }
+  }
+
+  const count = (a) => { let s = 0; for (let i = 0; i < a.length; i++) s += a[i]; return s; };
+
+  function render() {
+    draw();
+    const pop = count(cells);
+    const den = pop / cells.length;
+    $('out-gen').textContent = generation.toLocaleString();
+    $('out-pop').textContent = pop.toLocaleString();
+    $('out-den').textContent = (den * 100).toFixed(1) + '%';
+    moveDot(den, count(nextGeneration(cells, COLS, ROWS)) / cells.length);
+  }
+
+  function step() {
+    prev = cells;
+    cells = nextGeneration(cells, COLS, ROWS);
+    generation++;
+    render();
+  }
+
+  // ---------- Loop ----------
+  let last = 0, owed = 0;
+  function frame(now) {
+    if (playing) {
+      owed += (now - last) * speed / 1000;
+      if (owed > 4) owed = 4; // do not race to catch up after a hidden tab
+      while (owed >= 1) { step(); owed -= 1; }
+    }
+    last = now;
+    requestAnimationFrame(frame);
+  }
+
+  function setPlaying(on) {
+    playing = on;
+    owed = 0;
+    $('btn-play').textContent = on ? 'Pause' : 'Play';
+  }
+
+  // ---------- Controls ----------
+  $('btn-play').addEventListener('click', () => setPlaying(!playing));
+  $('btn-step').addEventListener('click', () => { setPlaying(false); step(); });
+  $('btn-clear').addEventListener('click', () => {
+    setPlaying(false);
+    cells = new Uint8Array(COLS * ROWS); prev = cells.slice(); generation = 0; render();
+  });
+  $('btn-random').addEventListener('click', () => {
+    for (let i = 0; i < cells.length; i++) cells[i] = Math.random() < 0.3 ? 1 : 0;
+    prev = cells.slice(); generation = 0; render();
+  });
+  $('sel-pattern').addEventListener('change', (e) => loadPattern(e.target.value));
+  $('rng-speed').addEventListener('input', (e) => {
+    speed = Number(e.target.value);
+    $('out-speed').textContent = speed + '/s';
+  });
+
+  // Drawing with the pointer: the first cell touched decides paint or erase.
+  let painting = false, paintValue = 1;
+  function cellAt(e) {
+    const r = canvas.getBoundingClientRect();
+    const x = Math.floor((e.clientX - r.left) / r.width * COLS);
+    const y = Math.floor((e.clientY - r.top) / r.height * ROWS);
+    return (x < 0 || y < 0 || x >= COLS || y >= ROWS) ? -1 : y * COLS + x;
+  }
+  function paint(e) {
+    const i = cellAt(e);
+    if (i < 0 || cells[i] === paintValue) return;
+    cells[i] = paintValue; prev[i] = paintValue;
+    render();
+  }
+  canvas.addEventListener('pointerdown', (e) => {
+    const i = cellAt(e);
+    if (i < 0) return;
+    painting = true;
+    paintValue = cells[i] ? 0 : 1;
+    try { canvas.setPointerCapture(e.pointerId); } catch (err) {}
+    if (prev === cells) prev = cells.slice();
+    paint(e);
+  });
+  canvas.addEventListener('pointermove', (e) => { if (painting) paint(e); });
+  ['pointerup', 'pointercancel'].forEach((t) => canvas.addEventListener(t, () => { painting = false; }));
+
+  // ---------- Rule tester ----------
+  const hood = $('hood');
+  const hoodState = [1, 0, 0, 0, 0, 1, 0, 1, 0]; // centre dead, 3 neighbours
+  const hoodButtons = hoodState.map((v, i) => {
+    const b = document.createElement('button');
+    b.type = 'button';
+    b.id = 'hood-' + i;
+    if (i === 4) b.className = 'centre';
+    b.setAttribute('aria-label', i === 4 ? 'Centre cell' : 'Neighbour ' + (i < 4 ? i + 1 : i));
+    b.addEventListener('click', () => { hoodState[i] ^= 1; judge(); });
+    hood.appendChild(b);
+    return b;
+  });
+  function judge() {
+    hoodButtons.forEach((b, i) => b.setAttribute('aria-pressed', hoodState[i] ? 'true' : 'false'));
+    const alive = hoodState[4];
+    const n = hoodState.reduce((s, v, i) => s + (i === 4 ? 0 : v), 0);
+    const next = n === 3 || (n === 2 && alive) ? 1 : 0;
+    $('hood-count').textContent = 'centre ' + (alive ? 'alive' : 'dead') + ', ' + n + ' live neighbour' + (n === 1 ? '' : 's');
+    const v = $('hood-verdict');
+    v.textContent = next ? (alive ? 'Survives' : 'Born') : (alive ? 'Dies' : 'Stays dead');
+    v.className = next ? 'alive' : '';
+    $('hood-why').textContent =
+      n === 3 ? 'Three neighbours always gives a live cell.' :
+      n === 2 ? 'Two neighbours leaves the cell as it is.' :
+      n < 2 ? (alive ? 'Fewer than two neighbours: isolation.' : 'Too few neighbours for a birth.') :
+      (alive ? 'More than three neighbours: overcrowding.' : 'Too many neighbours for a birth.');
+  }
+  judge();
+
+  // ---------- Mean-field chart ----------
+  const f = (p) => 28 * p ** 3 * (1 - p) ** 5 * (3 - p);
+  const MAX = 0.6, L = 44, T = 12, W = 264, H = 244;
+  const px = (p) => L + (p / MAX) * W;
+  const py = (p) => T + H - (p / MAX) * H;
+  function root(a, b) { // bisection on f(p) - p
+    for (let i = 0; i < 40; i++) {
+      const m = (a + b) / 2;
+      if ((f(a) - a) * (f(m) - m) <= 0) b = m; else a = m;
+    }
+    return (a + b) / 2;
+  }
+  const fpLo = root(0.1, 0.25), fpHi = root(0.3, 0.45);
+  $('fp-hi').textContent = fpHi.toFixed(2);
+  let dot;
+  (function buildChart() {
+    const NS = 'http://www.w3.org/2000/svg';
+    const svg = $('chart');
+    const el = (name, attrs, text) => {
+      const e = document.createElementNS(NS, name);
+      for (const k in attrs) e.setAttribute(k, attrs[k]);
+      if (text) e.textContent = text;
+      svg.appendChild(e);
+      return e;
+    };
+    for (const v of [0, 0.2, 0.4, 0.6]) {
+      if (v) {
+        el('line', { class: 'grid', x1: px(v), y1: py(0), x2: px(v), y2: py(MAX) });
+        el('line', { class: 'grid', x1: px(0), y1: py(v), x2: px(MAX), y2: py(v) });
+      }
+      el('text', { x: px(v), y: py(0) + 16, 'text-anchor': 'middle' }, v.toFixed(1));
+      el('text', { x: px(0) - 8, y: py(v) + 4, 'text-anchor': 'end' }, v.toFixed(1));
+    }
+    el('line', { class: 'axis', x1: px(0), y1: py(0), x2: px(MAX), y2: py(0) });
+    el('line', { class: 'axis', x1: px(0), y1: py(0), x2: px(0), y2: py(MAX) });
+    el('text', { x: px(MAX), y: py(0) + 32, 'text-anchor': 'end' }, 'density now, p');
+    el('text', { x: px(0) + 8, y: py(MAX) + 12 }, 'density next, p′');
+    el('line', { class: 'diag', x1: px(0), y1: py(0), x2: px(MAX), y2: py(MAX) });
+    let d = '';
+    for (let i = 0; i <= 120; i++) {
+      const p = (i / 120) * MAX;
+      d += (i ? 'L' : 'M') + px(p).toFixed(1) + ' ' + py(f(p)).toFixed(1);
+    }
+    el('path', { class: 'curve', d });
+    el('circle', { class: 'fixed', cx: px(fpLo), cy: py(fpLo), r: 4 });
+    el('circle', { class: 'fixed', cx: px(fpHi), cy: py(fpHi), r: 4 });
+    el('text', { class: 'strong', x: px(fpLo) + 10, y: py(fpLo) + 16 }, 'unstable ' + fpLo.toFixed(2));
+    el('text', { class: 'strong', x: px(fpHi) - 10, y: py(fpHi) - 12, 'text-anchor': 'end' }, 'stable ' + fpHi.toFixed(2));
+    dot = el('circle', { class: 'you', r: 5, cx: px(0), cy: py(0) });
+  })();
+  function moveDot(now, next) {
+    if (!dot) return;
+    dot.setAttribute('cx', px(Math.min(now, MAX)).toFixed(1));
+    dot.setAttribute('cy', py(Math.min(next, MAX)).toFixed(1));
+  }
+
+  // ---------- Code listing ----------
+  const source = nextGeneration.toString();
+  $('code').textContent = source;
+  $('btn-copy').addEventListener('click', () => {
+    const b = $('btn-copy');
+    const done = (msg) => { b.textContent = msg; setTimeout(() => { b.textContent = 'Copy code'; }, 1600); };
+    try {
+      navigator.clipboard.writeText(source).then(() => done('Copied'), () => done('Select the code to copy'));
+    } catch (err) { done('Select the code to copy'); }
+  });
+
+  // ---------- Theme changes ----------
+  const retheme = () => { readColors(); draw(); };
+  window.matchMedia('(prefers-color-scheme: dark)').addEventListener('change', retheme);
+  new MutationObserver(retheme).observe(document.documentElement, { attributes: true, attributeFilter: ['data-theme'] });
+
+  // ---------- Start ----------
+  readColors();
+  setPlaying(playing);
+  loadPattern('gun');
+  requestAnimationFrame((now) => { last = now; requestAnimationFrame(frame); });
+})();
+</script>
+</body>
+</html>

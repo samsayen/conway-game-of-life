@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Conway's Game of Life</title>
-<meta name="claude:search" content="An interactive explainer of Conway's Game of Life, the B3/S23 cellular automaton. Draw on a live board, load patterns such as the glider gun, and test the rule on a single neighbourhood. A step-by-step maths section works through the neighbour count, the convolution form, the number of possible rules, the mean-field density map with a cobweb chart, speed limits and undecidability. A single lab-notebook column with light and dark themes.">
+<meta name="claude:search" content="An interactive explainer of Conway's Game of Life, the B3/S23 cellular automaton. Draw on a live board, load patterns such as the glider gun, and test the rule on a single neighbourhood. A step-by-step maths section covers the neighbour count, convolution, the mean-field density map, speed limits and undecidability. A glider lab plays all 71 two-glider collisions, a block moved by a glider salvo, a NOT gate, a Snark mirror loop and a spaceship race, with notes on current research. A single lab-notebook column with light and dark themes.">
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link href="https://fonts.googleapis.com/css2?family=Bricolage+Grotesque:opsz,wght@12..96,600;12..96,800&family=IBM+Plex+Mono:wght@400;500&family=IBM+Plex+Sans:wght@400;500;600&display=swap" rel="stylesheet">
@@ -128,6 +128,17 @@ input[type="range"] { accent-color: var(--accent); width: 130px; }
 .swatch.live { background: var(--ink); }
 .swatch.born { background: var(--accent); }
 .swatch.dot { background: var(--accent); border-radius: 50%; }
+
+/* Glider lab */
+#lab {
+  display: block; margin: 0 auto;
+  width: auto; height: auto; max-width: 100%; max-height: 78vh;
+  border: 1px solid var(--line); background: var(--bg);
+}
+.tabs { display: flex; flex-wrap: wrap; gap: 6px; }
+.tabs button[aria-pressed="true"], #lc-gate button[aria-pressed="true"] { background: var(--ink); color: var(--bg); }
+[hidden] { display: none !important; }
+#atlas-sel { max-width: min(100%, 30em); }
 
 /* Rule tester */
 .tester { display: flex; flex-wrap: wrap; gap: 24px; align-items: center; }
@@ -588,6 +599,93 @@ footer { font-size: 0.88rem; color: var(--muted); border-top: 1px solid var(--li
   </ul>
 </section>
 
+<section aria-labelledby="glider-h">
+  <h2 id="glider-h">Gliders at the frontier</h2>
+  <p>The glider is five cells that rebuild themselves one square over, diagonally, every four generations. It was one of the first things anyone noticed in the game, and it is still the centre of the subject. Nearly everything large that has been built in Life since then is made of gliders, made by gliders, or read out as gliders.</p>
+  <p>The lab below runs five experiments. Each one is a small, exact version of an idea that current research depends on. The notes after it say what is known today and when it was found.</p>
+
+  <div class="panel" id="lab-panel">
+    <div class="tabs" id="lab-tabs" role="group" aria-label="Experiment">
+      <button type="button" data-scene="atlas">Collisions</button>
+      <button type="button" data-scene="block">Moving a block</button>
+      <button type="button" data-scene="gate">Logic gate</button>
+      <button type="button" data-scene="loop">Mirror loop</button>
+      <button type="button" data-scene="zoo">Other ships</button>
+    </div>
+    <canvas id="lab" aria-label="Glider experiment board."></canvas>
+    <div class="controls">
+      <button id="lab-play" class="primary" type="button">Pause</button>
+      <button id="lab-step" type="button">Step once</button>
+      <button id="lab-restart" type="button">Restart</button>
+      <label class="field" for="lab-speed">Speed
+        <input id="lab-speed" type="range" min="1" max="120" value="30">
+        <span class="mono" id="lab-speed-out">30/s</span>
+      </label>
+    </div>
+    <div class="controls" id="lc-atlas">
+      <button id="atlas-prev" type="button" aria-label="Previous collision">←</button>
+      <label class="field" for="atlas-sel">Collision
+        <select id="atlas-sel"></select>
+      </label>
+      <button id="atlas-next" type="button" aria-label="Next collision">→</button>
+    </div>
+    <div class="controls" id="lc-block" hidden>
+      <label class="field" for="salvo">Gliders in the salvo
+        <input id="salvo" type="range" min="1" max="8" value="4">
+        <span class="mono" id="salvo-out">4</span>
+      </label>
+    </div>
+    <div class="controls" id="lc-gate" hidden>
+      <span class="field">Input stream</span>
+      <button type="button" id="gate-0" aria-pressed="false">Off (0)</button>
+      <button type="button" id="gate-1" aria-pressed="true">On (1)</button>
+    </div>
+    <div class="controls" id="lc-loop" hidden>
+      <label class="field" for="loop-size">Loop size
+        <input id="loop-size" type="range" min="0" max="16" value="0">
+      </label>
+      <label class="field" for="loop-n">Gliders
+        <select id="loop-n"><option value="1">1</option><option value="2">2</option><option value="4" selected>4</option></select>
+      </label>
+    </div>
+    <div class="stats" aria-live="off">
+      <span><span>generation</span> <b id="lab-gen">0</b></span>
+      <span><span>alive</span> <b id="lab-pop">0</b></span>
+      <span><b id="lab-read"></b></span>
+    </div>
+    <p id="lab-note" style="max-width:none"></p>
+  </div>
+
+  <h3>Collisions are a finite alphabet</h3>
+  <p>Two gliders can approach head-on or at a right angle, on different lanes and at different timings. Counted up to rotation and reflection, there are exactly 71 ways for them to collide. The Collisions experiment holds all 71, found for this page by trying every approach and keeping the distinct ones.</p>
+  <p>The results are far from random. 28 of the 71 leave nothing at all. Six leave a single block, five a honey farm (four beehives), three a blinker, three a traffic light. One makes an eater, a still life that can absorb gliders. Two leave one glider behind, so a glider can be used to redirect another. The messiest takes over 500 generations to settle and throws off four new gliders.</p>
+  <p>This table is the alphabet of <b>glider synthesis</b>: building a chosen object by aiming gliders at each other. Add a third glider and the list is no longer finite, because some two-glider results emit gliders of their own. A 2017 enumeration catalogued 464,746 three-glider collisions.</p>
+
+  <h3>Gliders can build things</h3>
+  <p>A glider that clips a block on the right lane does not destroy it. The glider is used up, and the block reappears a knight's move away, two cells across and one along, back towards where the glider came from. That is the Moving a block experiment: every glider in the salvo arrives one lane over from the last, so it meets the block where the previous one left it.</p>
+  <p>The position of the block is now a number, and gliders are instructions that change it. A block that can be pushed and pulled by glider salvos is a construction arm: it can be walked to any spot and then used to bounce a glider at a target. Whole machines are built this way, one slow collision at a time.</p>
+  <p>The sharpest result here is from November 2022. Any pattern that gliders can build at all can be built from just <b>15 gliders</b>. The construction is called the reverse caber-tosser. The gliders first assemble a small universal constructor, and the recipe for the target is stored in the distance to one far-away object rather than in more gliders. The first version, in 2018, needed 329.</p>
+
+  <h3>Some things cannot be built</h3>
+  <p>For decades it was an open question whether every still life can be made by colliding gliders. In 2022 Ville Salo and Ilkka Törmä answered no. They found a still life containing a patch whose only possible predecessor is itself: if it is on the board now, it was on the board one generation ago, and so on back to the start. Nothing can assemble it. The smallest known version has 306 cells.</p>
+  <p>So the two results fit together. Life's patterns split into those gliders can reach and those they cannot, and for the reachable ones 15 gliders are always enough.</p>
+
+  <h3>Gliders are signals</h3>
+  <p>A gun emits a glider at a fixed beat, so a stream of gliders is a clocked wire: a glider present is a 1, a gap is a 0. In the Logic gate experiment two streams cross at a right angle, on a lane and timing where both gliders vanish. Turn the input stream on and the gun's own stream is wiped out at the crossing. Turn it off and the stream passes. The output is NOT the input.</p>
+  <p>With NOT and a similar AND, any circuit can be assembled, and that is how Life's Turing completeness is made concrete. Working computers have been built this way, a universal Turing machine among them.</p>
+  <p>How fast can the clock run? Gliders in a stream must be at least 14 generations apart or they interfere. Gosper's gun fires every 30. Guns that genuinely fire every 15 and every 16 generations were found on the same day, 29 February 2024. A true period-14 gun, the fastest that could exist, has not been reported.</p>
+
+  <h3>Mirrors, loops and every period</h3>
+  <p>A glider is easy to destroy and hard to turn. The Snark, found by Mike Playle in 2013, is a small still life that turns a glider through 90° and is left exactly as it was, ready for the next. Four of them make a loop, and a glider put inside circulates forever: the Mirror loop experiment.</p>
+  <p>The loop is an oscillator, and its period is under your control. Make it one step larger and every side grows by four generations. Put in one, two or four evenly spaced gliders and the pattern repeats in the full lap, half of it, or a quarter. The readout shows the result.</p>
+  <p>This is how one of Life's oldest questions was closed. Loops like this give an oscillator for every period from 43 upward. Smaller periods needed individual discoveries, and by 2023 only 19 and 41 were missing. Both were found that year, proving that Life is <b>omniperiodic</b>: for every whole number there is a pattern that repeats with exactly that period.</p>
+
+  <h3>The glider is not alone</h3>
+  <p>For decades the known small spaceships were the glider and the three that Conway's group found in 1970, all in the Other ships experiment. Computer search has since added more, at speeds nobody had seen: the weekender (2000) at 2<i>c</i>/7, the loafer (2013) at <i>c</i>/7, and the copperhead (2016) at <i>c</i>/10, which crosses the board while the fast ships lap it five times.</p>
+  <p>The most surprising is not shown here because it has 282 cells. Sir Robin, completed in 2018, moves two cells up and one across every six generations, like a chess knight. Every small spaceship before it travelled straight or diagonally. The only earlier ships on a slope like this were enormous engineered machines.</p>
+  <p class="muted" style="font-size:.88rem">Sources: <a href="https://conwaylife.com/wiki/Collision">LifeWiki on collisions</a>, <a href="https://conwaylife.com/wiki/Reverse_caber-tosser">the reverse caber-tosser</a> and <a href="https://conwaylife.com/wiki/Gun">guns</a>; Salo and Törmä, <a href="https://drops.dagstuhl.de/entities/document/10.4230/LIPIcs.ICALP.2022.131">What Can Oracles Teach Us About the Ultimate Fate of Life?</a> (2022); Brown and others, <a href="https://arxiv.org/abs/2312.02799">Conway's Game of Life is Omniperiodic</a> (2023).</p>
+</section>
+
 <section aria-labelledby="code-h">
   <h2 id="code-h">The JavaScript</h2>
   <p>This is the function running the board on this page, printed from the live source. The grid is a flat array of 0s and 1s, and the modulo arithmetic makes the edges wrap.</p>
@@ -971,6 +1069,332 @@ function nextGeneration(cells, cols, rows) {
     dot.setAttribute('cy', py(Math.min(next, MAX)).toFixed(1));
   }
 
+  // The 71 two-glider collisions: [approach (0 head-on, 1 right angle), generations to show, result, starting cells, extent].
+  // Found by exhaustive search; results labelled by simulation on an open plane.
+  const ATLAS = [[0,76,"nothing","-12,-10;-10,-10;-10,-11;-11,-9;-10,-9;10,9;10,10;12,10;11,9;10,11",[-12,12,-11,11]],
+    [0,76,"nothing","-11,-12;-11,-10;-10,-10;-10,-11;-12,-10;10,10;9,10;10,12;11,10;9,11",[-12,11,-12,12]],
+    [0,76,"nothing","-12,-11;-12,-9;-10,-10;-11,-9;-11,-10;11,9;9,10;10,10;10,9;11,11",[-12,11,-11,11]],
+    [0,76,"nothing","-11,-11;-11,-9;-10,-9;-10,-10;-12,-9;11,9;10,9;11,11;12,9;10,10",[-12,12,-11,11]],
+    [0,76,"nothing","-12,-10;-12,-8;-10,-9;-11,-8;-11,-9;11,8;9,9;10,9;10,8;11,10",[-12,11,-10,10]],
+    [0,76,"nothing","-11,-10;-11,-8;-10,-8;-10,-9;-12,-8;11,8;10,8;11,10;12,8;10,9",[-12,12,-10,10]],
+    [0,76,"nothing","-11,-12;-11,-10;-10,-10;-10,-11;-12,-10;11,9;10,9;11,11;12,9;10,10",[-12,12,-12,11]],
+    [0,76,"nothing","-12,-11;-12,-9;-10,-10;-11,-9;-11,-10;11,8;9,9;10,9;10,8;11,10",[-12,11,-11,10]],
+    [0,76,"nothing","-12,-9;-10,-9;-10,-10;-11,-8;-10,-8;10,7;10,8;12,8;11,7;10,9",[-12,12,-10,9]],
+    [0,76,"nothing","-12,-10;-12,-8;-10,-9;-11,-8;-11,-9;11,7;9,8;10,8;10,7;11,9",[-12,11,-10,9]],
+    [0,76,"nothing","-11,-10;-11,-8;-10,-8;-10,-9;-12,-8;11,7;10,7;11,9;12,7;10,8",[-12,12,-10,9]],
+    [0,76,"nothing","-12,-11;-10,-11;-10,-10;-11,-9;-11,-10;10,9;10,10;12,10;11,9;10,11",[-12,12,-11,11]],
+    [0,76,"nothing","-11,-12;-11,-10;-10,-10;-10,-11;-12,-10;10,9;9,10;9,11;11,11;10,10",[-12,11,-12,11]],
+    [0,76,"nothing","-12,-11;-12,-9;-10,-10;-11,-9;-11,-10;10,9;10,10;12,10;11,9;10,11",[-12,12,-11,11]],
+    [0,76,"nothing","-11,-11;-11,-9;-10,-9;-10,-10;-12,-9;11,9;10,10;10,11;12,11;11,10",[-12,12,-11,11]],
+    [0,76,"nothing","-12,-9;-12,-7;-10,-8;-11,-7;-11,-8;11,8;10,8;11,10;12,8;10,9",[-12,12,-9,10]],
+    [0,76,"nothing","-11,-11;-9,-11;-9,-10;-10,-9;-10,-10;11,9;9,10;10,10;10,9;11,11",[-11,11,-11,11]],
+    [1,76,"nothing","-9,-11;-7,-11;-7,-12;-8,-10;-7,-10;-9,10;-11,11;-9,11;-10,10;-9,12",[-11,3,-12,12]],
+    [1,76,"nothing","-10,-11;-8,-11;-8,-12;-9,-10;-8,-10;-9,10;-11,11;-9,11;-10,10;-9,12",[-11,2,-12,12]],
+    [1,76,"nothing","-9,-10;-7,-10;-7,-11;-8,-9;-7,-9;-12,9;-11,10;-10,10;-12,11;-11,9",[-12,3,-11,11]],
+    [1,76,"nothing","-9,-12;-9,-10;-7,-11;-8,-10;-8,-11;-11,10;-12,10;-10,10;-10,11;-11,12",[-12,2,-12,12]],
+    [1,76,"nothing","-9,-12;-7,-12;-7,-11;-8,-10;-8,-11;-9,10;-11,11;-9,11;-10,10;-9,12",[-11,3,-12,12]],
+    [1,96,"nothing","-11,-12;-9,-12;-9,-11;-10,-10;-10,-11;-9,10;-10,10;-8,10;-8,11;-9,12",[-11,4,-12,12]],
+    [1,156,"nothing","-10,-12;-8,-12;-8,-11;-9,-10;-9,-11;-9,10;-10,10;-8,10;-8,11;-9,12",[-10,5,-12,12]],
+    [1,76,"nothing","-10,-12;-8,-12;-8,-11;-9,-10;-9,-11;-10,10;-11,10;-9,10;-9,11;-10,12",[-11,2,-12,12]],
+    [1,76,"nothing","-8,-12;-8,-10;-6,-11;-7,-10;-7,-11;-10,9;-12,10;-10,10;-11,9;-10,11",[-12,5,-12,11]],
+    [1,76,"nothing","-7,-12;-7,-10;-6,-10;-6,-11;-8,-10;-10,9;-12,10;-10,10;-11,9;-10,11",[-12,4,-12,11]],
+    [1,76,"nothing","-10,-12;-8,-12;-8,-11;-9,-10;-9,-11;-11,10;-10,11;-9,11;-11,12;-10,10",[-11,2,-12,12]],
+    [1,76,"beehive","-8,-12;-8,-10;-7,-10;-7,-11;-9,-10;-11,10;-12,10;-10,10;-10,11;-11,12",[-12,3,-12,12]],
+    [1,76,"bi-block","-9,-12;-9,-10;-8,-10;-8,-11;-10,-10;-9,10;-10,10;-8,10;-8,11;-9,12",[-10,1,-12,12]],
+    [0,76,"blinker","-12,-11;-12,-9;-10,-10;-11,-9;-11,-10;11,8;10,9;10,10;12,10;11,9",[-12,12,-11,10]],
+    [1,96,"blinker","-12,-11;-10,-11;-10,-12;-11,-10;-10,-10;-8,10;-9,10;-7,10;-7,11;-8,12",[-12,6,-12,12]],
+    [1,76,"blinker","-11,-12;-9,-12;-9,-11;-10,-10;-10,-11;-10,10;-9,11;-8,11;-10,12;-9,10",[-11,1,-12,12]],
+    [0,76,"block","-12,-11;-10,-11;-10,-10;-11,-9;-11,-10;10,8;9,9;9,10;11,10;10,9",[-12,11,-11,10]],
+    [0,76,"block","-12,-9;-12,-7;-10,-8;-11,-7;-11,-8;10,7;10,8;12,8;11,7;10,9",[-12,12,-9,9]],
+    [0,76,"block","-12,-10;-12,-8;-10,-9;-11,-8;-11,-9;10,7;10,8;12,8;11,7;10,9",[-12,12,-10,9]],
+    [1,76,"block","-9,-11;-7,-11;-7,-12;-8,-10;-7,-10;-10,9;-12,10;-10,10;-11,9;-10,11",[-12,3,-12,11]],
+    [1,96,"block","-8,-10;-6,-10;-6,-11;-7,-9;-6,-9;-11,8;-10,9;-12,10;-10,10;-11,9",[-12,9,-11,10]],
+    [1,76,"block","-9,-11;-7,-11;-7,-12;-8,-10;-7,-10;-10,10;-11,10;-9,10;-9,11;-10,12",[-11,3,-12,12]],
+    [0,76,"boat","-12,-11;-12,-9;-10,-10;-11,-9;-11,-10;10,8;10,9;12,9;11,8;10,10",[-12,12,-11,10]],
+    [1,76,"eater","-9,-12;-7,-12;-7,-11;-8,-10;-8,-11;-10,10;-11,10;-9,10;-9,11;-10,12",[-11,4,-12,12]],
+    [0,236,"glider","-12,-10;-12,-8;-10,-9;-11,-8;-11,-9;11,7;10,8;10,9;12,9;11,8",[-47,12,-44,9]],
+    [1,256,"glider","-11,-11;-11,-9;-10,-9;-10,-10;-12,-9;-7,8;-6,9;-8,10;-6,10;-7,9",[-50,5,-49,10]],
+    [0,76,"honey farm","-12,-11;-12,-9;-10,-10;-11,-9;-11,-10;11,9;10,9;11,11;12,9;10,10",[-12,12,-11,11]],
+    [0,96,"honey farm","-11,-12;-11,-10;-10,-10;-10,-11;-12,-10;11,9;9,10;10,10;10,9;11,11",[-12,11,-12,11]],
+    [1,96,"honey farm","-11,-12;-9,-12;-9,-11;-10,-10;-10,-11;-8,10;-10,11;-8,11;-9,10;-8,12",[-11,8,-12,12]],
+    [1,96,"honey farm","-11,-12;-9,-12;-9,-11;-10,-10;-10,-11;-9,10;-8,11;-7,11;-9,12;-8,10",[-11,8,-12,12]],
+    [1,96,"honey farm","-10,-12;-8,-12;-8,-11;-9,-10;-9,-11;-10,10;-9,11;-8,11;-10,12;-9,10",[-10,7,-12,12]],
+    [0,76,"loaf","-11,-11;-11,-9;-10,-9;-10,-10;-12,-9;10,9;10,10;12,10;11,9;10,11",[-12,12,-11,11]],
+    [0,76,"pond","-12,-10;-12,-8;-10,-9;-11,-8;-11,-9;11,8;10,8;11,10;12,8;10,9",[-12,12,-10,10]],
+    [1,76,"pond","-10,-12;-8,-12;-8,-11;-9,-10;-9,-11;-9,10;-11,11;-9,11;-10,10;-9,12",[-11,2,-12,12]],
+    [0,76,"traffic light","-12,-10;-12,-8;-10,-9;-11,-8;-11,-9;10,8;10,9;12,9;11,8;10,10",[-12,12,-10,10]],
+    [1,76,"traffic light","-8,-10;-6,-10;-6,-11;-7,-9;-6,-9;-10,9;-12,10;-10,10;-11,9;-10,11",[-12,7,-11,11]],
+    [1,76,"traffic light","-12,-11;-10,-11;-10,-12;-11,-10;-10,-10;-8,9;-7,10;-9,11;-7,11;-8,10",[-12,6,-12,11]],
+    [1,96,"2 beehives","-11,-12;-9,-12;-9,-11;-10,-10;-10,-11;-8,10;-9,10;-7,10;-7,11;-8,12",[-11,7,-12,12]],
+    [1,76,"2 blocks","-11,-12;-11,-10;-10,-10;-10,-11;-12,-10;-7,9;-9,10;-7,10;-8,9;-7,11",[-12,3,-12,11]],
+    [1,96,"blinker, loaf","-8,-10;-6,-10;-6,-11;-7,-9;-6,-9;-11,9;-12,9;-10,9;-10,10;-11,11",[-12,8,-11,11]],
+    [1,96,"blinker, loaf","-11,-11;-11,-9;-10,-9;-10,-10;-12,-9;-6,8;-8,9;-6,9;-7,8;-6,10",[-12,8,-11,10]],
+    [1,276,"glider, traffic light","-10,-12;-8,-12;-8,-11;-9,-10;-9,-11;-10,9;-9,10;-11,11;-9,11;-10,10",[-16,37,-49,11]],
+    [0,76,"4 blocks","-12,-9;-12,-7;-10,-8;-11,-7;-11,-8;11,7;9,8;10,8;10,7;11,9",[-12,11,-9,9]],
+    [1,136,"4 blocks","-12,-11;-10,-11;-10,-12;-11,-10;-10,-10;-9,10;-8,11;-7,11;-9,12;-8,10",[-12,10,-12,12]],
+    [1,136,"blinker, block, loaf, tub","-9,-12;-7,-12;-7,-11;-8,-10;-8,-11;-10,9;-9,10;-11,11;-9,11;-10,10",[-11,6,-15,11]],
+    [0,296,"3 blocks, 2 gliders, ship","-12,-10;-12,-8;-10,-9;-11,-8;-11,-9;11,9;10,9;11,11;12,9;10,10",[-32,40,-45,49]],
+    [0,296,"3 blocks, 2 gliders, ship","-12,-9;-12,-7;-10,-8;-11,-7;-11,-8;11,7;10,8;10,9;12,9;11,8",[-45,49,-34,35]],
+    [1,296,"3 blocks, 2 gliders, ship","-10,-12;-8,-12;-8,-11;-9,-10;-9,-11;-8,10;-10,11;-8,11;-9,10;-8,12",[-45,49,-32,40]],
+    [0,456,"4 beehives, 2 traffic lights","-11,-12;-11,-10;-10,-10;-10,-11;-12,-10;10,9;10,10;12,10;11,9;10,11",[-27,12,-13,23]],
+    [1,76,"6 blinkers","-10,-12;-8,-12;-8,-11;-9,-10;-9,-11;-9,9;-8,10;-10,11;-8,11;-9,10",[-10,4,-12,11]],
+    [0,236,"6 blocks, 5 blinkers, 2 ponds","-12,-10;-12,-8;-10,-9;-11,-8;-11,-9;11,8;10,9;10,10;12,10;11,9",[-24,19,-22,24]],
+    [1,256,"6 blocks, 5 blinkers, 2 ponds","-7,-12;-7,-10;-6,-10;-6,-11;-8,-10;-11,9;-12,9;-10,9;-10,10;-11,11",[-18,25,-23,23]],
+    [1,256,"6 blocks, 5 blinkers, 2 ponds","-11,-12;-11,-10;-10,-10;-10,-11;-12,-10;-8,9;-7,10;-6,10;-8,11;-7,9",[-21,22,-22,24]],
+    [1,596,"4 blinkers, 4 blocks, 4 gliders, beehive, ship, traffic light","-11,-12;-11,-10;-10,-10;-10,-11;-12,-10;-8,9;-7,10;-9,11;-7,11;-8,10",[-19,61,-48,45]]];
+
+  // ---------- Glider lab: patterns and scenes ----------
+  // Every pattern and placement here was checked by simulation before it was written down.
+  const rle = (s) => {
+    const out = []; let x = 0, y = 0, n = '';
+    for (const ch of s) {
+      if (ch >= '0' && ch <= '9') { n += ch; continue; }
+      const k = n ? +n : 1; n = '';
+      if (ch === 'b') x += k;
+      else if (ch === 'o') for (let i = 0; i < k; i++) out.push([x++, y]);
+      else if (ch === '$') { y += k; x = 0; }
+    }
+    return out;
+  };
+  const rowsToCells = (rows) => {
+    const out = [];
+    rows.forEach((r, y) => [...r].forEach((ch, x) => { if (ch === 'O') out.push([x, y]); }));
+    return out;
+  };
+  // k bit 1 flips x, bit 2 flips y, bit 4 swaps the axes.
+  const xf = (cells, k) => cells.map(([x, y]) => {
+    if (k & 1) x = -x;
+    if (k & 2) y = -y;
+    if (k & 4) [x, y] = [y, x];
+    return [x, y];
+  });
+  const move = (cells, dx, dy) => cells.map(([x, y]) => [x + dx, y + dy]);
+  const toOrigin = (cells) => move(cells, -Math.min(...cells.map((c) => c[0])), -Math.min(...cells.map((c) => c[1])));
+  const GLIDER = rowsToCells(PATTERNS.glider);   // heads down-right
+  const GUN = rowsToCells(PATTERNS.gun);         // fires down-right
+  const SNARK = rle('9b2o$8bobo$2b2o4bo$o2bo2b2ob4o$2obobobobo2bo$3bobobobo$3bobob2o$4bo2$17b2o$8b2o7bo$8b2o5bobo$15b2o7$5b2o$6bo$3b3o$3bo');
+  const SHIPS = [ // name, speed, cells (as found, heading left or up), transform that makes it head right
+    ['Heavyweight spaceship', 'c/2', rle('3b2o$bo4bo$o$o5bo$6o'), 1],
+    ['Middleweight spaceship', 'c/2', rle('3bo$bo3bo$o$o4bo$5o'), 1],
+    ['Lightweight spaceship', 'c/2', rowsToCells(PATTERNS.lwss), 1],
+    ['Weekender', '2c/7', rle('bo12bo$bo12bo$obo10bobo$bo12bo$bo12bo$2bo3b4o3bo$6b4o$2b4o4b4o2$4bo6bo$5b2o2b2o'), 6],
+    ['Loafer', 'c/7', rle('b2o2bob2o$o2bo2b2o$bobo$2bo$8bo$6b3o$5bo$6bo$7b2o'), 1],
+    ['Copperhead', 'c/10', rle('b2o2b2o$3b2o$3b2o$obo2bobo$o6bo2$o6bo$b2o2b2o$2b4o2$3b2o$3b2o'), 6]
+  ];
+  // Run a small pattern forward a few generations on a scratch grid.
+  function advance(cells, gens) {
+    const W = 64, H = 48; let g = new Uint8Array(W * H);
+    for (const [x, y] of cells) g[(y + 8) * W + x + 8] = 1;
+    for (let i = 0; i < gens; i++) g = nextGeneration(g, W, H);
+    const out = [];
+    for (let i = 0; i < g.length; i++) if (g[i]) out.push([i % W - 8, Math.floor(i / W) - 8]);
+    return out;
+  }
+  // Edge that swallows gliders: any small clump touching the outer band is removed whole.
+  function absorb(c, W, H) {
+    const B = 4, st = [];
+    for (let y = 0; y < H; y++) for (let x = 0; x < W; x++) {
+      if (y >= B && y < H - B && x >= B && x < W - B) { x = W - B - 1; continue; }
+      if (c[y * W + x] !== 1) continue;
+      const comp = [y * W + x]; c[y * W + x] = 2; st.length = 0; st.push(y * W + x);
+      while (st.length && comp.length <= 8) {
+        const i = st.pop(), cx = i % W, cy = (i - cx) / W;
+        for (let dy = -1; dy <= 1; dy++) for (let dx = -1; dx <= 1; dx++) {
+          const nx = cx + dx, ny = cy + dy;
+          if (nx < 0 || ny < 0 || nx >= W || ny >= H) continue;
+          const j = ny * W + nx;
+          if (c[j] === 1) { c[j] = 2; comp.push(j); st.push(j); }
+        }
+      }
+      const kill = comp.length <= 8;
+      for (const i of comp) c[i] = kill ? 0 : 1;
+    }
+  }
+  const SCENES = {
+    // Two gliders, one of the 71 ways they can meet.
+    atlas(o) {
+      const a = ATLAS[o.atlas];
+      const cells = a[3].split(';').map((p) => p.split(',').map(Number));
+      // Fit the board to everything this collision ever touches, plus room for the absorbing edge.
+      const [x0, x1, y0, y1] = a[4], pad = 9;
+      const w = Math.max(72, x1 - x0 + 1 + 2 * pad), h = Math.max(48, y1 - y0 + 1 + 2 * pad);
+      const ox = Math.floor((w - (x1 - x0 + 1)) / 2) - x0, oy = Math.floor((h - (y1 - y0 + 1)) / 2) - y0;
+      return { w, h, cells: move(cells, ox, oy), stopAt: a[1] + 70 };
+    },
+    // A salvo of gliders, each on the lane that pulls the block (2, 1) cells towards the source.
+    block(o) {
+      let cells = [[0, 0], [1, 0], [0, 1], [1, 1]];
+      for (let i = 0; i < o.salvo; i++) cells = cells.concat(move(GLIDER, -11 - 11 * i, -6 - 10 * i));
+      const z = toOrigin(cells), pad = 10;
+      const w = Math.max(64, Math.max(...z.map((p) => p[0])) + 1 + 2 * pad), h = Math.max(44, Math.max(...z.map((p) => p[1])) + 1 + 2 * pad);
+      return { w, h, cells: move(z, w - pad - 1 - Math.max(...z.map((p) => p[0])), h - pad - 1 - Math.max(...z.map((p) => p[1]))), stopAt: 40 * o.salvo + 90 };
+    },
+    // Two gun streams crossing at right angles annihilate, so the output is NOT the input.
+    gate(o) {
+      let cells = GUN;
+      if (o.input) cells = cells.concat(move(xf(advance(GUN, 4), 1), 95, 0));
+      return { w: 112, h: 62, cells: move(cells, 8, 6) };
+    },
+    // Four Snarks in a square: each turns the glider 90 degrees, so it circulates for ever.
+    loop(o) {
+      const m = o.size - 26, t = [-51 - m, 61 + m];
+      const turn = (c) => c.map(([x, y]) => [y + t[0], -x + t[1]]);
+      let s = SNARK, g = move(toOrigin(xf(GLIDER, 3)), 19, 26), cells = [];
+      for (let i = 0; i < 4; i++) {
+        cells = cells.concat(s);
+        if (i % (4 / o.gliders) === 0) cells = cells.concat(g);
+        s = turn(s); g = turn(g);
+      }
+      const side = 110, z = toOrigin(cells);
+      const ext = Math.max(...z.map((c) => Math.max(c[0], c[1])));
+      const pad = Math.floor((side - ext) / 2);
+      return { w: side, h: side, cells: move(z, pad, pad), period: (312 + 16 * o.size) / o.gliders };
+    },
+    // Six other spaceships racing left to right on a board that wraps.
+    zoo() {
+      let cells = [], y = 6;
+      for (const [, , ship, k] of SHIPS) {
+        const s = toOrigin(xf(ship, k));
+        cells = cells.concat(move(s, 6, y));
+        y += Math.max(...s.map((c) => c[1])) + 9;
+      }
+      return { w: 160, h: y, wrap: true, cells };
+    }
+  };
+  function buildScene(name, opts) {
+    const s = SCENES[name](opts);
+    const grid = new Uint8Array(s.w * s.h);
+    for (const [x, y] of s.cells) grid[y * s.w + x] = 1;
+    s.cells = grid;
+    return s;
+  }
+  function stepScene(s) {
+    s.cells = nextGeneration(s.cells, s.w, s.h);
+    if (!s.wrap) absorb(s.cells, s.w, s.h);
+  }
+
+  // ---------- Glider lab: board and controls ----------
+  const labCanvas = $('lab'), labCtx = labCanvas.getContext('2d');
+  const labOpts = { atlas: 0, salvo: 4, input: 1, size: 0, gliders: 4 };
+  let lab = null, labPrev = null, labName = 'atlas', labGen = 0;
+  let labPlaying = playing, labSpeed = 30, labOwed = 0, labLast = 0, labHold = 0, labVisible = false;
+  const kindName = ['head-on', 'right angle'];
+  const NOTES = {
+    atlas: () => 'Collision ' + (labOpts.atlas + 1) + ' of 71: two gliders meeting ' + (ATLAS[labOpts.atlas][0] ? 'at a right angle' : 'head-on') + '. It replays when it has settled. Gliders that fly off the edge are removed.',
+    block: () => 'Each glider pulls the block 2 cells left and 1 cell up, back towards where the glider came from, and is used up doing it. ' + labOpts.salvo + (labOpts.salvo === 1 ? ' glider moves' : ' gliders move') + ' it ' + 2 * labOpts.salvo + ' left and ' + labOpts.salvo + ' up.',
+    gate: () => labOpts.input
+      ? 'Input on. The input gun (right) fires down-left across the clock gun\'s stream (left, firing down-right). Every pair of gliders annihilates at the crossing, so nothing comes out below it.'
+      : 'Input off. Only the clock gun is present, so its stream runs through the crossing point and out at the bottom.',
+    loop: () => 'Four Snarks, each a still life, each turning the glider through 90°. The whole pattern returns to exactly this state every ' + lab.period + ' generations.',
+    zoo: () => 'Top to bottom: ' + SHIPS.map((s) => s[0].toLowerCase() + ' (' + s[1] + ')').join(', ') + '. The board wraps, so each ship laps it. Here c is one cell per generation.'
+  };
+  const READS = {
+    atlas: () => 'ends as: ' + ATLAS[labOpts.atlas][2],
+    block: () => 'block moves ' + 2 * labOpts.salvo + ' left, ' + labOpts.salvo + ' up',
+    gate: () => 'input ' + labOpts.input + ' → output ' + (1 - labOpts.input),
+    loop: () => 'period ' + lab.period,
+    zoo: () => ''
+  };
+  function labDraw() {
+    const px = labCanvas.width / lab.w, inset = px >= 5 ? 1 : 0;
+    labCtx.fillStyle = colors.bg;
+    labCtx.fillRect(0, 0, labCanvas.width, labCanvas.height);
+    for (const born of [false, true]) {
+      labCtx.fillStyle = born ? colors.accent : colors.ink;
+      for (let i = 0; i < lab.cells.length; i++) {
+        if (lab.cells[i] && (!labPrev[i]) === born) {
+          const x = i % lab.w, y = (i - x) / lab.w;
+          labCtx.fillRect(x * px, y * px, px - inset, px - inset);
+        }
+      }
+    }
+    $('lab-gen').textContent = labGen.toLocaleString();
+    $('lab-pop').textContent = count(lab.cells).toLocaleString();
+  }
+  function labLoad() {
+    lab = buildScene(labName, labOpts);
+    labPrev = lab.cells;
+    labGen = 0; labOwed = 0; labHold = 0;
+    const px = Math.max(4, Math.floor(1040 / lab.w));
+    if (labCanvas.width !== lab.w * px || labCanvas.height !== lab.h * px) {
+      labCanvas.width = lab.w * px;
+      labCanvas.height = lab.h * px;
+    }
+    $('lab-read').textContent = READS[labName]();
+    $('lab-note').textContent = NOTES[labName]();
+    labDraw();
+  }
+  function labStep() {
+    labPrev = lab.cells;
+    stepScene(lab);
+    labGen++;
+    labDraw();
+  }
+  function labFrame(now) {
+    if (labPlaying && labVisible) {
+      if (lab.stopAt && labGen >= lab.stopAt) {
+        // Hold the final state for a moment, then replay.
+        if (!labHold) labHold = now;
+        else if (now - labHold > 1800) labLoad();
+      } else {
+        labOwed += (now - labLast) * labSpeed / 1000;
+        if (labOwed > 8) labOwed = 8;
+        while (labOwed >= 1 && !(lab.stopAt && labGen >= lab.stopAt)) { labStep(); labOwed -= 1; }
+      }
+    }
+    labLast = now;
+    requestAnimationFrame(labFrame);
+  }
+  function labSetPlaying(on) {
+    labPlaying = on; labOwed = 0;
+    $('lab-play').textContent = on ? 'Pause' : 'Play';
+  }
+  function labShow(name) {
+    labName = name;
+    for (const b of $('lab-tabs').children) b.setAttribute('aria-pressed', b.dataset.scene === name ? 'true' : 'false');
+    for (const id of ['atlas', 'block', 'gate', 'loop']) $('lc-' + id).hidden = id !== name;
+    labLoad();
+  }
+  for (const b of $('lab-tabs').children) b.addEventListener('click', () => labShow(b.dataset.scene));
+  $('lab-play').addEventListener('click', () => labSetPlaying(!labPlaying));
+  $('lab-step').addEventListener('click', () => { labSetPlaying(false); labStep(); });
+  $('lab-restart').addEventListener('click', labLoad);
+  $('lab-speed').addEventListener('input', (e) => {
+    labSpeed = Number(e.target.value);
+    $('lab-speed-out').textContent = labSpeed + '/s';
+  });
+  ATLAS.forEach((a, i) => {
+    const o = document.createElement('option');
+    o.value = i;
+    o.textContent = (i + 1) + '. ' + kindName[a[0]] + ' → ' + a[2];
+    $('atlas-sel').appendChild(o);
+  });
+  const atlasGo = (i) => {
+    labOpts.atlas = (i + ATLAS.length) % ATLAS.length;
+    $('atlas-sel').value = labOpts.atlas;
+    labLoad();
+  };
+  $('atlas-sel').addEventListener('change', (e) => atlasGo(Number(e.target.value)));
+  $('atlas-prev').addEventListener('click', () => atlasGo(labOpts.atlas - 1));
+  $('atlas-next').addEventListener('click', () => atlasGo(labOpts.atlas + 1));
+  $('salvo').addEventListener('input', (e) => {
+    labOpts.salvo = Number(e.target.value);
+    $('salvo-out').textContent = labOpts.salvo;
+    labLoad();
+  });
+  for (const v of [0, 1]) $('gate-' + v).addEventListener('click', () => {
+    labOpts.input = v;
+    $('gate-0').setAttribute('aria-pressed', v === 0 ? 'true' : 'false');
+    $('gate-1').setAttribute('aria-pressed', v === 1 ? 'true' : 'false');
+    labLoad();
+  });
+  $('loop-size').addEventListener('input', (e) => { labOpts.size = Number(e.target.value); labLoad(); });
+  $('loop-n').addEventListener('change', (e) => { labOpts.gliders = Number(e.target.value); labLoad(); });
+  // Only run the lab while it is on screen.
+  if ('IntersectionObserver' in window) {
+    new IntersectionObserver((entries) => { labVisible = entries[0].isIntersecting; labOwed = 0; }).observe(labCanvas);
+  } else labVisible = true;
+
   // ---------- Code listing ----------
   const source = nextGeneration.toString();
   $('code').textContent = source;
@@ -983,7 +1407,7 @@ function nextGeneration(cells, cols, rows) {
   });
 
   // ---------- Theme changes ----------
-  const retheme = () => { readColors(); draw(); };
+  const retheme = () => { readColors(); draw(); if (lab) labDraw(); };
   window.matchMedia('(prefers-color-scheme: dark)').addEventListener('change', retheme);
   new MutationObserver(retheme).observe(document.documentElement, { attributes: true, attributeFilter: ['data-theme'] });
 
@@ -991,6 +1415,9 @@ function nextGeneration(cells, cols, rows) {
   readColors();
   setPlaying(playing);
   loadPattern('gun');
+  labSetPlaying(labPlaying);
+  labShow('atlas');
+  requestAnimationFrame((now) => { labLast = now; requestAnimationFrame(labFrame); });
   requestAnimationFrame((now) => { last = now; requestAnimationFrame(frame); });
 })();
 </script>

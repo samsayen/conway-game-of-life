@@ -4,6 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Conway's Game of Life</title>
+<meta name="claude:search" content="An interactive explainer of Conway's Game of Life, the B3/S23 cellular automaton. Draw on a live board, load patterns such as the glider gun, and test the rule on a single neighbourhood. A step-by-step maths section works through the neighbour count, the convolution form, the number of possible rules, the mean-field density map with a cobweb chart, speed limits and undecidability. A single lab-notebook column with light and dark themes.">
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link href="https://fonts.googleapis.com/css2?family=Bricolage+Grotesque:opsz,wght@12..96,600;12..96,800&family=IBM+Plex+Mono:wght@400;500&family=IBM+Plex+Sans:wght@400;500;600&display=swap" rel="stylesheet">
@@ -149,9 +150,12 @@ input[type="range"] { accent-color: var(--accent); width: 130px; }
 /* Math */
 .math { overflow-x: auto; padding: 6px 0; max-width: 66ch; }
 math { font-size: 1.15em; }
+/* Chrome ignores columnalign, so align derivation columns with CSS. */
+mtable.steps mtd:first-child { text-align: right; }
+mtable.steps mtd:last-child, mtable.cases mtd { text-align: left; }
 .split { display: flex; flex-wrap: wrap; gap: 28px; align-items: flex-start; }
 .split > .text { flex: 1 1 320px; display: flex; flex-direction: column; gap: 16px; min-width: 0; }
-figure { margin: 0; flex: 0 1 340px; }
+figure { margin: 0; flex: 0 1 340px; position: sticky; top: 16px; }
 figure svg { display: block; width: 100%; height: auto; }
 figcaption { font-size: 0.88rem; color: var(--muted); margin-top: 8px; }
 .chart text { font-family: var(--font-mono); font-size: 11px; fill: var(--muted); }
@@ -162,6 +166,34 @@ figcaption { font-size: 0.88rem; color: var(--muted); margin-top: 8px; }
 .chart .fixed { fill: var(--surface); stroke: var(--ink); stroke-width: 1.5; }
 .chart .you { fill: var(--accent); }
 .chart text.strong { fill: var(--ink); }
+.chart .cobweb { stroke: var(--accent); stroke-width: 1; fill: none; opacity: 0.75; }
+
+/* Worked example: three small grids side by side */
+.worked { display: flex; flex-wrap: wrap; gap: 20px; }
+.wcol { display: flex; flex-direction: column; gap: 6px; }
+.wgrid { display: grid; grid-template-columns: repeat(7, 26px); gap: 2px; }
+.wgrid > * {
+  width: 26px; height: 26px; padding: 0;
+  display: flex; align-items: center; justify-content: center;
+  background: var(--bg); border: 1px solid var(--line); color: var(--ink);
+  font: 400 0.8rem var(--font-mono);
+}
+.wgrid .on { background: var(--ink); border-color: var(--ink); }
+.wgrid .born { background: var(--accent); border-color: var(--accent); }
+.wgrid .died, .wgrid .zero { color: var(--muted); }
+.wgrid .nb { border: 2px solid var(--accent); }
+.wgrid .sel { outline: 2px solid var(--accent); outline-offset: 1px; }
+.wk-explain { display: flex; flex-direction: column; gap: 4px; }
+.wk-explain p { max-width: none; }
+
+/* Rule table */
+table.truth { border-collapse: collapse; font-family: var(--font-mono); font-size: 0.9rem; font-variant-numeric: tabular-nums; }
+table.truth caption { caption-side: bottom; text-align: left; font-family: var(--font-body); font-size: 0.88rem; color: var(--muted); padding-top: 8px; }
+table.truth th, table.truth td { border: 1px solid var(--line); padding: 5px 10px; text-align: center; font-weight: 400; }
+table.truth th[scope="row"], table.truth thead th:first-child { text-align: left; white-space: nowrap; }
+table.truth thead th { color: var(--muted); }
+table.truth td { color: var(--muted); }
+table.truth td.one { color: var(--accent); font-weight: 500; background: var(--surface); }
 
 /* Code */
 .code { overflow-x: auto; }
@@ -254,39 +286,119 @@ footer { font-size: 0.88rem; color: var(--muted); border-top: 1px solid var(--li
   <h2 id="math-h">The math</h2>
 
   <h3>A function on the grid</h3>
-  <p>Write the state at generation <i>t</i> as a function <i>s<sub>t</sub></i> that gives each cell <i>x</i> of the integer grid ℤ² a value of 0 (dead) or 1 (alive). The neighbour count is a sum over the eight offsets <i>N</i> = {−1, 0, 1}² without (0, 0):</p>
+  <p>Name each cell by its position <i>x</i> = (<i>i</i>, <i>j</i>) on the integer grid ℤ²: row <i>i</i>, column <i>j</i>. The state at generation <i>t</i> is a function <i>s<sub>t</sub></i> that gives every cell a number: <i>s<sub>t</sub></i>(<i>x</i>) = 1 if the cell is alive and 0 if it is dead.</p>
+  <p>The neighbours of <i>x</i> are the eight cells one step away, diagonals included. Write the eight steps as a set of offsets:</p>
   <div class="math">
     <math display="block"><mrow>
-      <msub><mi>n</mi><mi>t</mi></msub><mo>(</mo><mi>x</mi><mo>)</mo><mo>=</mo>
-      <munder><mo>∑</mo><mrow><mi>d</mi><mo>∈</mo><mi>N</mi></mrow></munder>
-      <msub><mi>s</mi><mi>t</mi></msub><mo>(</mo><mi>x</mi><mo>+</mo><mi>d</mi><mo>)</mo>
+      <mi>N</mi><mo>=</mo><mo>{</mo>
+      <mo stretchy="false">(</mo><mn>−1</mn><mo>,</mo><mn>−1</mn><mo stretchy="false">)</mo><mo>,</mo>
+      <mo stretchy="false">(</mo><mn>−1</mn><mo>,</mo><mn>0</mn><mo stretchy="false">)</mo><mo>,</mo>
+      <mo stretchy="false">(</mo><mn>−1</mn><mo>,</mo><mn>1</mn><mo stretchy="false">)</mo><mo>,</mo>
+      <mo stretchy="false">(</mo><mn>0</mn><mo>,</mo><mn>−1</mn><mo stretchy="false">)</mo><mo>,</mo>
+      <mo stretchy="false">(</mo><mn>0</mn><mo>,</mo><mn>1</mn><mo stretchy="false">)</mo><mo>,</mo>
+      <mo stretchy="false">(</mo><mn>1</mn><mo>,</mo><mn>−1</mn><mo stretchy="false">)</mo><mo>,</mo>
+      <mo stretchy="false">(</mo><mn>1</mn><mo>,</mo><mn>0</mn><mo stretchy="false">)</mo><mo>,</mo>
+      <mo stretchy="false">(</mo><mn>1</mn><mo>,</mo><mn>1</mn><mo stretchy="false">)</mo>
+      <mo>}</mo>
     </mrow></math>
   </div>
-  <p>The whole game is then one line:</p>
+  <p>The neighbour count adds up the state of the cell at each of those offsets:</p>
   <div class="math">
     <math display="block"><mrow>
-      <msub><mi>s</mi><mrow><mi>t</mi><mo>+</mo><mn>1</mn></mrow></msub><mo>(</mo><mi>x</mi><mo>)</mo><mo>=</mo>
+      <msub><mi>n</mi><mi>t</mi></msub><mo stretchy="false">(</mo><mi>x</mi><mo stretchy="false">)</mo><mo>=</mo>
+      <munder><mo>∑</mo><mrow><mi>d</mi><mo>∈</mo><mi>N</mi></mrow></munder>
+      <msub><mi>s</mi><mi>t</mi></msub><mo stretchy="false">(</mo><mi>x</mi><mo>+</mo><mi>d</mi><mo stretchy="false">)</mo>
+    </mrow></math>
+  </div>
+  <p>Every term is 0 or 1, so the sum is a head count of live neighbours, a whole number from 0 to 8. The cell's own state is not in the sum, because (0, 0) is not in <i>N</i>.</p>
+  <p>The whole game is then one line. It reads the old state and the count, and gives the new state:</p>
+  <div class="math">
+    <math display="block"><mrow>
+      <msub><mi>s</mi><mrow><mi>t</mi><mo>+</mo><mn>1</mn></mrow></msub><mo stretchy="false">(</mo><mi>x</mi><mo stretchy="false">)</mo><mo>=</mo>
       <mo stretchy="true">{</mo>
-      <mtable columnalign="left left">
-        <mtr><mtd><mn>1</mn></mtd><mtd><mtext>if </mtext><msub><mi>n</mi><mi>t</mi></msub><mo>(</mo><mi>x</mi><mo>)</mo><mo>=</mo><mn>3</mn></mtd></mtr>
-        <mtr><mtd><msub><mi>s</mi><mi>t</mi></msub><mo>(</mo><mi>x</mi><mo>)</mo></mtd><mtd><mtext>if </mtext><msub><mi>n</mi><mi>t</mi></msub><mo>(</mo><mi>x</mi><mo>)</mo><mo>=</mo><mn>2</mn></mtd></mtr>
+      <mtable class="cases" columnalign="left left">
+        <mtr><mtd><mn>1</mn></mtd><mtd><mtext>if </mtext><msub><mi>n</mi><mi>t</mi></msub><mo stretchy="false">(</mo><mi>x</mi><mo stretchy="false">)</mo><mo>=</mo><mn>3</mn></mtd></mtr>
+        <mtr><mtd><msub><mi>s</mi><mi>t</mi></msub><mo stretchy="false">(</mo><mi>x</mi><mo stretchy="false">)</mo></mtd><mtd><mtext>if </mtext><msub><mi>n</mi><mi>t</mi></msub><mo stretchy="false">(</mo><mi>x</mi><mo stretchy="false">)</mo><mo>=</mo><mn>2</mn></mtd></mtr>
         <mtr><mtd><mn>0</mn></mtd><mtd><mtext>otherwise</mtext></mtd></mtr>
       </mtable>
     </mrow></math>
   </div>
-  <p>With Iverson brackets, where [<i>P</i>] is 1 when <i>P</i> is true and 0 when it is false, it becomes plain arithmetic:</p>
+  <p>The right-hand side uses only generation <i>t</i>. That is what "all cells update at once" means: no cell ever sees a neighbour's new state while computing its own.</p>
+
+  <div class="panel">
+    <h3 style="margin:0">One generation, worked through</h3>
+    <div class="worked">
+      <div class="wcol">
+        <span class="mono muted">state now, s</span>
+        <div class="wgrid" id="wk-now" role="group" aria-label="State now. Choose a cell to see its arithmetic."></div>
+      </div>
+      <div class="wcol">
+        <span class="mono muted">neighbour count, n</span>
+        <div class="wgrid" id="wk-count" aria-hidden="true"></div>
+      </div>
+      <div class="wcol">
+        <span class="mono muted">state next</span>
+        <div class="wgrid" id="wk-next" aria-hidden="true"></div>
+      </div>
+    </div>
+    <div class="wk-explain" id="wk-explain" aria-live="polite"></div>
+    <div class="controls">
+      <button id="wk-step" type="button">Step once</button>
+      <button id="wk-reset" type="button">Reset</button>
+    </div>
+    <div class="legend">
+      <span><i class="swatch born"></i>born</span>
+      <span><i class="swatch live"></i>alive</span>
+      <span>× died</span>
+      <span>Click a cell in the first grid. Its eight neighbours get a coloured border. The edges wrap around.</span>
+    </div>
+  </div>
+
+  <p>A cell's fate depends on two numbers only: its own state, 0 or 1, and its count, 0 to 8. That is 2 × 9 = 18 cases, and the rule fits in a table:</p>
+  <div class="math">
+    <table class="truth">
+      <caption>State next generation, for each state now and neighbour count</caption>
+      <thead>
+        <tr><th scope="col">n =</th><th scope="col">0</th><th scope="col">1</th><th scope="col">2</th><th scope="col">3</th><th scope="col">4</th><th scope="col">5</th><th scope="col">6</th><th scope="col">7</th><th scope="col">8</th></tr>
+      </thead>
+      <tbody>
+        <tr><th scope="row">dead now, s = 0</th><td>0</td><td>0</td><td>0</td><td class="one">1</td><td>0</td><td>0</td><td>0</td><td>0</td><td>0</td></tr>
+        <tr><th scope="row">alive now, s = 1</th><td>0</td><td>0</td><td class="one">1</td><td class="one">1</td><td>0</td><td>0</td><td>0</td><td>0</td><td>0</td></tr>
+      </tbody>
+    </table>
+  </div>
+  <p>Three 1s in eighteen cells. The top row is the B in B3/S23 and the bottom row is the S.</p>
+  <p>The Iverson bracket [<i>P</i>] turns a statement into a number: 1 when <i>P</i> is true, 0 when it is false. With it the three-way rule becomes plain arithmetic:</p>
   <div class="math">
     <math display="block"><mrow>
       <msub><mi>s</mi><mrow><mi>t</mi><mo>+</mo><mn>1</mn></mrow></msub><mo>=</mo>
-      <mo>[</mo><msub><mi>n</mi><mi>t</mi></msub><mo>=</mo><mn>3</mn><mo>]</mo>
+      <mo stretchy="false">[</mo><msub><mi>n</mi><mi>t</mi></msub><mo>=</mo><mn>3</mn><mo stretchy="false">]</mo>
       <mo>+</mo>
       <msub><mi>s</mi><mi>t</mi></msub><mo>·</mo>
-      <mo>[</mo><msub><mi>n</mi><mi>t</mi></msub><mo>=</mo><mn>2</mn><mo>]</mo>
+      <mo stretchy="false">[</mo><msub><mi>n</mi><mi>t</mi></msub><mo>=</mo><mn>2</mn><mo stretchy="false">]</mo>
     </mrow></math>
   </div>
+  <p>Check it case by case:</p>
+  <ul>
+    <li>If <i>n</i> = 3, the first bracket is 1 and the second is 0. The result is 1 + <i>s</i> · 0 = 1: alive, whatever the cell was.</li>
+    <li>If <i>n</i> = 2, the first bracket is 0 and the second is 1. The result is 0 + <i>s</i> · 1 = <i>s</i>: unchanged.</li>
+    <li>For any other count both brackets are 0, and the result is 0: dead.</li>
+  </ul>
+  <p>The count cannot be 3 and 2 at once, so the two brackets are never both 1 and the result never exceeds 1. The code on this page computes the same expression, with <code>||</code> for the plus and <code>&amp;&amp;</code> for the product: <code>n === 3 || (n === 2 &amp;&amp; cells[mid + x])</code>.</p>
 
   <h3>Counting is a convolution</h3>
-  <p>The neighbour count is the grid convolved with a 3×3 kernel that has a hole in the middle. This is how fast implementations compute a whole generation in one array operation.</p>
+  <p>Give each offset a weight <i>K</i>(<i>a</i>, <i>b</i>): 1 for the eight neighbours and 0 for the centre. The count at row <i>i</i>, column <i>j</i> is then a weighted sum over the full 3×3 window:</p>
+  <div class="math">
+    <math display="block"><mrow>
+      <msub><mi>n</mi><mi>t</mi></msub><mo stretchy="false">(</mo><mi>i</mi><mo>,</mo><mi>j</mi><mo stretchy="false">)</mo><mo>=</mo>
+      <munderover><mo>∑</mo><mrow><mi>a</mi><mo>=</mo><mn>−1</mn></mrow><mn>1</mn></munderover>
+      <munderover><mo>∑</mo><mrow><mi>b</mi><mo>=</mo><mn>−1</mn></mrow><mn>1</mn></munderover>
+      <mi>K</mi><mo stretchy="false">(</mo><mi>a</mi><mo>,</mo><mi>b</mi><mo stretchy="false">)</mo>
+      <mspace width="0.3em"></mspace>
+      <msub><mi>s</mi><mi>t</mi></msub><mo stretchy="false">(</mo><mi>i</mi><mo>+</mo><mi>a</mi><mo>,</mo><mi>j</mi><mo>+</mo><mi>b</mi><mo stretchy="false">)</mo>
+    </mrow></math>
+  </div>
+  <p>Sliding one small table of weights over a grid and summing at every position is a convolution, written <i>K</i> ∗ <i>s</i>. (A strict convolution flips the kernel first. This kernel looks the same flipped, so nothing changes.)</p>
   <div class="math">
     <math display="block"><mrow>
       <msub><mi>n</mi><mi>t</mi></msub><mo>=</mo><mi>K</mi><mo>∗</mo><msub><mi>s</mi><mi>t</mi></msub>
@@ -301,40 +413,178 @@ footer { font-size: 0.88rem; color: var(--muted); border-top: 1px solid var(--li
       <mo>]</mo>
     </mrow></math>
   </div>
+  <p>The hole in the middle is awkward, so split the kernel into a solid block of ones minus a single 1 at the centre:</p>
+  <div class="math">
+    <math display="block"><mrow>
+      <mo>[</mo>
+      <mtable>
+        <mtr><mtd><mn>1</mn></mtd><mtd><mn>1</mn></mtd><mtd><mn>1</mn></mtd></mtr>
+        <mtr><mtd><mn>1</mn></mtd><mtd><mn>0</mn></mtd><mtd><mn>1</mn></mtd></mtr>
+        <mtr><mtd><mn>1</mn></mtd><mtd><mn>1</mn></mtd><mtd><mn>1</mn></mtd></mtr>
+      </mtable>
+      <mo>]</mo>
+      <mo>=</mo>
+      <mo>[</mo>
+      <mtable>
+        <mtr><mtd><mn>1</mn></mtd><mtd><mn>1</mn></mtd><mtd><mn>1</mn></mtd></mtr>
+        <mtr><mtd><mn>1</mn></mtd><mtd><mn>1</mn></mtd><mtd><mn>1</mn></mtd></mtr>
+        <mtr><mtd><mn>1</mn></mtd><mtd><mn>1</mn></mtd><mtd><mn>1</mn></mtd></mtr>
+      </mtable>
+      <mo>]</mo>
+      <mo>−</mo>
+      <mo>[</mo>
+      <mtable>
+        <mtr><mtd><mn>0</mn></mtd><mtd><mn>0</mn></mtd><mtd><mn>0</mn></mtd></mtr>
+        <mtr><mtd><mn>0</mn></mtd><mtd><mn>1</mn></mtd><mtd><mn>0</mn></mtd></mtr>
+        <mtr><mtd><mn>0</mn></mtd><mtd><mn>0</mn></mtd><mtd><mn>0</mn></mtd></mtr>
+      </mtable>
+      <mo>]</mo>
+    </mrow></math>
+  </div>
+  <p>The solid block gives the total <i>T</i> of all nine cells in the window, and the single 1 gives back the cell itself. So <i>n</i> = <i>T</i> − <i>s</i>. Put that into the rule:</p>
+  <ul>
+    <li>A dead cell (<i>s</i> = 0) has <i>n</i> = <i>T</i>, so it is born when <i>T</i> = 3.</li>
+    <li>A live cell (<i>s</i> = 1) has <i>n</i> = <i>T</i> − 1, so it survives when <i>T</i> − 1 is 2 or 3, which is <i>T</i> = 3 or 4.</li>
+  </ul>
+  <p>Put together: a total of 3 means alive, a total of 4 means unchanged, anything else means dead.</p>
+  <div class="math">
+    <math display="block"><mrow>
+      <msub><mi>s</mi><mrow><mi>t</mi><mo>+</mo><mn>1</mn></mrow></msub><mo>=</mo>
+      <mo stretchy="false">[</mo><msub><mi>T</mi><mi>t</mi></msub><mo>=</mo><mn>3</mn><mo stretchy="false">]</mo>
+      <mo>+</mo>
+      <msub><mi>s</mi><mi>t</mi></msub><mo>·</mo>
+      <mo stretchy="false">[</mo><msub><mi>T</mi><mi>t</mi></msub><mo>=</mo><mn>4</mn><mo stretchy="false">]</mo>
+    </mrow></math>
+  </div>
+  <p>This form is the fast one. The solid block is a column of three ones times a row of three ones, so the nine-cell total can be built in two cheap passes: add each cell to its left and right neighbours, then add each of those row sums to the ones above and below. That is four additions per cell where the direct count needs seven.</p>
+  <p>The board on this page has edges that wrap, which makes it a torus: column indices are taken modulo the width and row indices modulo the height. The left neighbour of column <i>x</i> is (<i>x</i> + cols − 1) mod cols. The code adds <code>cols</code> before subtracting because JavaScript's <code>%</code> returns −1 for <code>-1 % cols</code>, and −1 is not a valid index.</p>
 
   <h3>One rule out of very many</h3>
-  <p>A cell and its neighbours can be in 2<sup>9</sup> = 512 configurations, and a rule picks 0 or 1 for each, so there are 2<sup>512</sup> ≈ 1.3 × 10<sup>154</sup> possible two-state rules on this neighbourhood. Rules that, like Life, depend only on the cell's own state and its neighbour count number 2<sup>18</sup> = 262,144. Most of them either freeze or boil into noise. Life sits on the narrow edge between the two.</p>
+  <p>How many rules could have been chosen instead? Count them in three steps.</p>
+  <ol>
+    <li><b>Inputs.</b> A rule looks at 9 cells, the centre and its eight neighbours. Each is 0 or 1, so there are 2 × 2 × … × 2 = 2<sup>9</sup> = 512 different pictures it can see.</li>
+    <li><b>Rules.</b> A rule is a table with one answer, 0 or 1, for each of the 512 pictures. Each answer is a free choice, so there are 2<sup>512</sup> tables.</li>
+    <li><b>Size.</b> Since log<sub>10</sub> 2 ≈ 0.30103, the number 2<sup>512</sup> has 512 × 0.30103 ≈ 154.13 as its base-10 logarithm, which makes it about 1.34 × 10<sup>154</sup>. The observable universe holds roughly 10<sup>80</sup> atoms.</li>
+  </ol>
+  <p>Almost all of those rules care about exactly which neighbours are alive. Life does not. It uses only the cell's own state and the count, the 18 cases in the table above. A rule of that kind is one answer for each of the 18 cases, so there are 2<sup>18</sup> = 262,144 of them. Each can be written in the B/S shorthand: pick any subset of {0, …, 8} for births and any subset for survival, 2<sup>9</sup> × 2<sup>9</sup> = 2<sup>18</sup> ways.</p>
+  <p>A stricter family uses only the nine-cell total <i>T</i>, which runs from 0 to 9, giving 2<sup>10</sup> = 1,024 rules. Life is not one of them: at <i>T</i> = 4 the answer depends on whether the centre is alive, as the last formula shows.</p>
+  <p>Most of the 262,144 either freeze or boil into noise. Life sits on the narrow edge between the two.</p>
 
   <h3>Why averages fail</h3>
+  <p>A natural shortcut is to forget the pattern and track only the density <i>p</i>, the fraction of cells alive. Suppose every cell were alive independently with probability <i>p</i>, like a board of weighted coin flips. What density would the next generation have?</p>
+  <p><b>Step 1: the count is binomial.</b> Each of the 8 neighbours is alive with probability <i>p</i>. To get exactly <i>k</i> live ones, choose which <i>k</i> they are, then those must be alive and the other 8 − <i>k</i> dead:</p>
+  <div class="math">
+    <math display="block"><mrow>
+      <mi>P</mi><mo stretchy="false">(</mo><mi>n</mi><mo>=</mo><mi>k</mi><mo stretchy="false">)</mo><mo>=</mo>
+      <mrow><mo>(</mo><mfrac linethickness="0"><mn>8</mn><mi>k</mi></mfrac><mo>)</mo></mrow>
+      <mspace width="0.2em"></mspace>
+      <msup><mi>p</mi><mi>k</mi></msup>
+      <msup><mrow><mo stretchy="false">(</mo><mn>1</mn><mo>−</mo><mi>p</mi><mo stretchy="false">)</mo></mrow><mrow><mn>8</mn><mo>−</mo><mi>k</mi></mrow></msup>
+    </mrow></math>
+  </div>
+  <p>The rule needs two of these. There are 8·7·6 / (3·2·1) = 56 ways to choose 3 neighbours out of 8, and 8·7 / (2·1) = 28 ways to choose 2:</p>
+  <div class="math">
+    <math display="block"><mtable class="steps" columnalign="right left" columnspacing="0.3em">
+      <mtr>
+        <mtd><mi>P</mi><mo stretchy="false">(</mo><mi>n</mi><mo>=</mo><mn>3</mn><mo stretchy="false">)</mo></mtd>
+        <mtd><mo>=</mo><mn>56</mn><mspace width="0.2em"></mspace><msup><mi>p</mi><mn>3</mn></msup><msup><mrow><mo stretchy="false">(</mo><mn>1</mn><mo>−</mo><mi>p</mi><mo stretchy="false">)</mo></mrow><mn>5</mn></msup></mtd>
+      </mtr>
+      <mtr>
+        <mtd><mi>P</mi><mo stretchy="false">(</mo><mi>n</mi><mo>=</mo><mn>2</mn><mo stretchy="false">)</mo></mtd>
+        <mtd><mo>=</mo><mn>28</mn><mspace width="0.2em"></mspace><msup><mi>p</mi><mn>2</mn></msup><msup><mrow><mo stretchy="false">(</mo><mn>1</mn><mo>−</mo><mi>p</mi><mo stretchy="false">)</mo></mrow><mn>6</mn></msup></mtd>
+      </mtr>
+    </mtable></math>
+  </div>
+  <p><b>Step 2: add the two ways to be alive.</b> A cell is alive next step if its count is 3, whatever its own state, or if its count is 2 and it is alive now. The two cases cannot both happen, so their probabilities add. In the second, the cell's own state is independent of its neighbours, so the probabilities multiply. This is the Iverson formula above with each piece replaced by its average:</p>
+  <div class="math">
+    <math display="block"><mrow>
+      <msup><mi>p</mi><mo>′</mo></msup><mo>=</mo>
+      <mi>P</mi><mo stretchy="false">(</mo><mi>n</mi><mo>=</mo><mn>3</mn><mo stretchy="false">)</mo>
+      <mo>+</mo>
+      <mi>p</mi><mo>·</mo><mi>P</mi><mo stretchy="false">(</mo><mi>n</mi><mo>=</mo><mn>2</mn><mo stretchy="false">)</mo>
+    </mrow></math>
+  </div>
+  <p><b>Step 3: simplify.</b> Substitute, then pull out the common factor 28 <i>p</i>³(1 − <i>p</i>)⁵:</p>
+  <div class="math">
+    <math display="block"><mtable class="steps" columnalign="right left" columnspacing="0.3em">
+      <mtr>
+        <mtd><msup><mi>p</mi><mo>′</mo></msup></mtd>
+        <mtd><mo>=</mo><mn>56</mn><mspace width="0.2em"></mspace><msup><mi>p</mi><mn>3</mn></msup><msup><mrow><mo stretchy="false">(</mo><mn>1</mn><mo>−</mo><mi>p</mi><mo stretchy="false">)</mo></mrow><mn>5</mn></msup>
+          <mo>+</mo><mi>p</mi><mo>·</mo><mn>28</mn><mspace width="0.2em"></mspace><msup><mi>p</mi><mn>2</mn></msup><msup><mrow><mo stretchy="false">(</mo><mn>1</mn><mo>−</mo><mi>p</mi><mo stretchy="false">)</mo></mrow><mn>6</mn></msup></mtd>
+      </mtr>
+      <mtr>
+        <mtd></mtd>
+        <mtd><mo>=</mo><mn>28</mn><mspace width="0.2em"></mspace><msup><mi>p</mi><mn>3</mn></msup><msup><mrow><mo stretchy="false">(</mo><mn>1</mn><mo>−</mo><mi>p</mi><mo stretchy="false">)</mo></mrow><mn>5</mn></msup>
+          <mspace width="0.2em"></mspace><mo stretchy="false">[</mo><mn>2</mn><mo>+</mo><mo stretchy="false">(</mo><mn>1</mn><mo>−</mo><mi>p</mi><mo stretchy="false">)</mo><mo stretchy="false">]</mo></mtd>
+      </mtr>
+      <mtr>
+        <mtd></mtd>
+        <mtd><mo>=</mo><mn>28</mn><mspace width="0.2em"></mspace><msup><mi>p</mi><mn>3</mn></msup><msup><mrow><mo stretchy="false">(</mo><mn>1</mn><mo>−</mo><mi>p</mi><mo stretchy="false">)</mo></mrow><mn>5</mn></msup>
+          <mo stretchy="false">(</mo><mn>3</mn><mo>−</mo><mi>p</mi><mo stretchy="false">)</mo></mtd>
+      </mtr>
+    </mtable></math>
+  </div>
+  <p>Call the right-hand side <i>f</i>(<i>p</i>). It is the mean-field map: feed in a density, get out the predicted next one. Try <i>p</i> = 0.3: 28 × 0.027 × 0.168 × 2.7 ≈ 0.343.</p>
+
   <div class="split">
     <div class="text">
-      <p>Suppose every cell were alive independently with probability <i>p</i>. A cell is alive next step if it has exactly 3 live neighbours, or if it is alive now and has exactly 2. Adding those binomial probabilities and simplifying gives the mean-field map:</p>
-      <div class="math">
-        <math display="block"><mrow>
-          <msup><mi>p</mi><mo>′</mo></msup><mo>=</mo>
-          <mn>28</mn><mspace width="0.2em"></mspace>
-          <msup><mi>p</mi><mn>3</mn></msup>
-          <msup><mrow><mo>(</mo><mn>1</mn><mo>−</mo><mi>p</mi><mo>)</mo></mrow><mn>5</mn></msup>
-          <mo>(</mo><mn>3</mn><mo>−</mo><mi>p</mi><mo>)</mo>
-        </mrow></math>
-      </div>
-      <p>This map has a stable fixed point near <span id="fp-hi">0.37</span>, so it predicts a board that settles with over a third of its cells alive. Real random boards settle near 3%. The independence assumption is wrong: Life organises cells into blocks, blinkers and gliders, and that structure is the whole story.</p>
+      <p><b>Step 4: find where it settles.</b> A density that reproduces itself satisfies <i>f</i>(<i>p</i>) = <i>p</i>. On the chart those are the points where the curve crosses the dashed diagonal. There are three: 0, about 0.19, and about <span id="fp-hi">0.37</span>.</p>
+      <p>Whether a crossing attracts or repels depends on the slope of the curve there. Start a small distance <i>e</i> away from a crossing, and one step later the distance is about slope × <i>e</i>. It shrinks when the slope is between −1 and 1 and grows otherwise.</p>
+      <ul>
+        <li>Near 0, <i>f</i>(<i>p</i>) ≈ 84 <i>p</i>³, far below <i>p</i>. Sparse boards die out. Stable.</li>
+        <li>At 0.19 the slope is about 1.74. Any error nearly doubles each step. Unstable.</li>
+        <li>At 0.37 the slope is about −0.08. Errors shrink twelvefold each step. Stable.</li>
+      </ul>
+      <p>So the map predicts two fates. A board that starts between about 0.19 and 0.56 heads to 0.37. Anything sparser dies of isolation, and anything denser is thinned so hard by overcrowding in one step that it lands below 0.19 and dies too. Drag the slider to trace it.</p>
+      <p><b>Step 5: compare with the real thing.</b> Press <i>Fill at random</i> on the board, which starts it at density 0.3, and watch the dot. For the first step it sits on the curve, because a fresh random fill really is independent. Then it falls away. Real boards settle near 3% alive, not 37%.</p>
+      <p>The independence assumption fails after one generation: a cell and its neighbour share most of their neighbourhoods, so their fates are tied together. Life organises cells into blocks, blinkers and gliders, and that structure is the whole story.</p>
     </div>
     <figure>
-      <svg class="chart" id="chart" viewBox="0 0 320 300" role="img" aria-label="Mean-field map of next density against current density, with the live board plotted as a dot."></svg>
-      <figcaption>Solid: the mean-field prediction. Dashed: no change. <i class="swatch dot"></i>The dot is the board above, plotted as its density now against its density one generation later.</figcaption>
+      <svg class="chart" id="chart" viewBox="0 0 320 300" role="img" aria-label="Mean-field map of next density against current density, with the live board plotted as a dot and a staircase showing repeated steps from a chosen starting density."></svg>
+      <label class="field" for="rng-p0" style="margin-top:10px">Start at
+        <input id="rng-p0" type="range" min="0.01" max="0.6" step="0.01" value="0.3">
+        <span class="mono" id="out-p0">0.30</span>
+      </label>
+      <p class="mono" id="out-orbit" style="font-size:.85rem; margin-top:6px"></p>
+      <figcaption>Solid: the mean-field prediction <i>f</i>(<i>p</i>). Dashed: no change. Thin staircase: the prediction applied again and again from the slider's starting density. <i class="swatch dot"></i>The dot is the board above, plotted as its density now against its density one generation later.</figcaption>
     </figure>
   </div>
 
   <h3>Speed limits</h3>
-  <p>Information moves at most one cell per generation, a speed written <i>c</i>. Moving patterns are slower. It is proved that no spaceship beats <i>c</i>/2 horizontally or vertically, or <i>c</i>/4 diagonally. The lightweight spaceship reaches the first bound and the glider reaches the second: it moves one cell diagonally every 4 generations.</p>
+  <p>The rule for a cell reads only the 3×3 window around it. So the state of <i>x</i> at time <i>t</i> + 1 depends on cells at most 1 step away at time <i>t</i>, counting a diagonal step as 1. Apply that again: each of those cells depended on cells at most 1 step from itself at time <i>t</i> − 1, which is at most 2 steps from <i>x</i>. After <i>k</i> rounds:</p>
+  <div class="math">
+    <math display="block"><mrow>
+      <msub><mi>s</mi><mrow><mi>t</mi><mo>+</mo><mi>k</mi></mrow></msub><mo stretchy="false">(</mo><mi>x</mi><mo stretchy="false">)</mo>
+      <mtext> depends only on </mtext>
+      <msub><mi>s</mi><mi>t</mi></msub><mo stretchy="false">(</mo><mi>y</mi><mo stretchy="false">)</mo>
+      <mtext> for </mtext>
+      <mi>max</mi><mo stretchy="false">(</mo><mo stretchy="false" lspace="0" rspace="0">|</mo><msub><mi>y</mi><mn>1</mn></msub><mo>−</mo><msub><mi>x</mi><mn>1</mn></msub><mo stretchy="false" lspace="0" rspace="0">|</mo><mo>,</mo>
+      <mo stretchy="false" lspace="0" rspace="0">|</mo><msub><mi>y</mi><mn>2</mn></msub><mo>−</mo><msub><mi>x</mi><mn>2</mn></msub><mo stretchy="false" lspace="0" rspace="0">|</mo><mo stretchy="false">)</mo><mo>≤</mo><mi>k</mi>
+    </mrow></math>
+  </div>
+  <p>That region is a square of (2<i>k</i> + 1)² cells, the "light cone" of <i>x</i>. Flipping a cell outside it cannot change <i>x</i> within <i>k</i> generations. Nothing, then, travels faster than one cell per generation. By analogy with physics that speed is written <i>c</i>.</p>
+  <p>A spaceship is a pattern that reappears, shifted, after some period. If it shifts by (<i>dx</i>, <i>dy</i>) every <i>P</i> generations its speed is</p>
+  <div class="math">
+    <math display="block"><mrow>
+      <mi>v</mi><mo>=</mo>
+      <mfrac><mrow><mi>max</mi><mo stretchy="false">(</mo><mo stretchy="false" lspace="0" rspace="0">|</mo><mi>dx</mi><mo stretchy="false" lspace="0" rspace="0">|</mo><mo>,</mo><mo stretchy="false" lspace="0" rspace="0">|</mo><mi>dy</mi><mo stretchy="false" lspace="0" rspace="0">|</mo><mo stretchy="false">)</mo></mrow><mi>P</mi></mfrac>
+      <mspace width="0.2em"></mspace><mi>c</mi>
+    </mrow></math>
+  </div>
+  <ul>
+    <li><b>Glider:</b> shifts by (1, 1) every 4 generations, so <i>v</i> = 1/4 <i>c</i>.</li>
+    <li><b>Lightweight spaceship:</b> shifts by (2, 0) every 4 generations, so <i>v</i> = 2/4 <i>c</i> = <i>c</i>/2.</li>
+  </ul>
+  <p>You can check both: pick the pattern above, then press <i>Step once</i> four times and compare positions.</p>
+  <p>Finite moving patterns are slower still. It is proved that no spaceship beats <i>c</i>/2 horizontally or vertically, or <i>c</i>/4 diagonally. The lightweight spaceship reaches the first bound and the glider reaches the second.</p>
 
   <h3>What cannot be known</h3>
   <ul>
     <li><b>Life is Turing complete.</b> Glider streams act as signals and their collisions as logic gates, so a Life pattern can run any program.</li>
     <li><b>Its future is undecidable.</b> Because of that, no algorithm can take an arbitrary starting pattern and say whether it will ever die out. That question is the halting problem.</li>
-    <li><b>Its past is lost.</b> Many patterns lead to the same successor, so the rule cannot be run backwards. Some patterns, called Gardens of Eden, have no predecessor at all and can only ever be a starting position.</li>
-    <li><b>Growth can be unbounded.</b> Conway offered $50 for a proof either way. Bill Gosper's glider gun, the default pattern above, won it in 1970 by firing a new glider every 30 generations.</li>
+    <li><b>Its past is lost.</b> An empty board steps to an empty board. So does a board holding one live cell: that cell has <i>n</i> = 0 and dies, and each neighbour has <i>n</i> = 1, too few for a birth. Two different boards with the same successor mean the step cannot be undone.</li>
+    <li><b>Some boards have no past at all.</b> These are called Gardens of Eden, and they can only ever be a starting position. A theorem of Edward Moore and John Myhill (1962–63) says a rule has them exactly when it merges two boards that differ in finitely many cells. The pair in the previous point does that, so Life had to have Gardens of Eden before anyone had seen one. The first was found in 1971.</li>
+    <li><b>Growth can be unbounded, but not arbitrarily fast.</b> Conway offered $50 for a proof either way. Bill Gosper's glider gun, the default pattern above, won it in 1970: it emits a 5-cell glider every 30 generations, so on an endless board its population grows by about <i>t</i>/6. The light cone gives the ceiling. A pattern that fits in a <i>w</i>×<i>w</i> square fits in a (<i>w</i> + 2<i>t</i>)×(<i>w</i> + 2<i>t</i>) square after <i>t</i> generations, so population is at most (<i>w</i> + 2<i>t</i>)², growing no faster than <i>t</i>².</li>
   </ul>
 </section>
 
@@ -577,6 +827,76 @@ function nextGeneration(cells, cols, rows) {
   }
   judge();
 
+  // ---------- Worked example ----------
+  const WN = 7;
+  const WK_START = 3 * WN + 2; // a cell about to be born
+  let wk, wkSel = WK_START;
+  const wkMake = (id, tag) => Array.from({ length: WN * WN }, (_, i) => {
+    const e = document.createElement(tag);
+    if (tag === 'button') {
+      e.type = 'button';
+      e.addEventListener('click', () => { wkSel = i; wkRender(); });
+    }
+    $(id).appendChild(e);
+    return e;
+  });
+  const wkNow = wkMake('wk-now', 'button');
+  const wkCount = wkMake('wk-count', 'div');
+  const wkNext = wkMake('wk-next', 'div');
+  const wrap = (v) => (v + WN) % WN;
+  // The eight neighbour states of cell i, read row by row.
+  function wkTerms(i) {
+    const y = Math.floor(i / WN), x = i % WN, out = [];
+    for (let dy = -1; dy <= 1; dy++)
+      for (let dx = -1; dx <= 1; dx++)
+        if (dx || dy) out.push(wk[wrap(y + dy) * WN + wrap(x + dx)]);
+    return out;
+  }
+  function wkReset() {
+    wk = new Uint8Array(WN * WN);
+    PATTERNS.glider.forEach((row, y) => [...row].forEach((ch, x) => { if (ch === 'O') wk[(y + 2) * WN + x + 2] = 1; }));
+    wkSel = WK_START;
+    wkRender();
+  }
+  function wkRender() {
+    const nx = nextGeneration(wk, WN, WN);
+    const sy = Math.floor(wkSel / WN), sx = wkSel % WN;
+    for (let i = 0; i < WN * WN; i++) {
+      const y = Math.floor(i / WN), x = i % WN;
+      const dy = wrap(y - sy), dx = wrap(x - sx);
+      const near = (d) => d === 0 || d === 1 || d === WN - 1;
+      const isNb = i !== wkSel && near(dx) && near(dy);
+      const sel = i === wkSel ? ' sel' : '';
+      const n = wkTerms(i).reduce((a, b) => a + b, 0);
+      wkNow[i].className = (wk[i] ? 'on' : '') + (isNb ? ' nb' : '') + sel;
+      wkNow[i].setAttribute('aria-label', 'Row ' + (y + 1) + ', column ' + (x + 1) + ', ' + (wk[i] ? 'alive' : 'dead'));
+      wkNow[i].setAttribute('aria-pressed', i === wkSel ? 'true' : 'false');
+      wkCount[i].textContent = n;
+      wkCount[i].className = (n ? '' : 'zero') + sel;
+      wkNext[i].textContent = wk[i] && !nx[i] ? '×' : '';
+      wkNext[i].className = (nx[i] ? (wk[i] ? 'on' : 'born') : (wk[i] ? 'died' : '')) + sel;
+    }
+    const s = wk[wkSel], terms = wkTerms(wkSel), n = terms.reduce((a, b) => a + b, 0);
+    const b3 = n === 3 ? 1 : 0, b2 = n === 2 ? 1 : 0, out = b3 + s * b2;
+    const lines = [
+      ['', 'The cell at row ' + (sy + 1) + ', column ' + (sx + 1) + ' is ' + (s ? 'alive' : 'dead') + ' now, so s = ' + s + '.'],
+      ['mono', 'n = ' + terms.join(' + ') + ' = ' + n],
+      ['mono', 'next = [' + n + ' = 3] + ' + s + ' · [' + n + ' = 2] = ' + b3 + ' + ' + s + ' · ' + b2 + ' = ' + out],
+      ['', out ? (s ? 'It survives.' : 'It is born.') : (s ? 'It dies.' : 'It stays dead.')]
+    ];
+    const box = $('wk-explain');
+    box.textContent = '';
+    for (const [cls, text] of lines) {
+      const p = document.createElement('p');
+      if (cls) p.className = cls;
+      p.textContent = text;
+      box.appendChild(p);
+    }
+  }
+  $('wk-step').addEventListener('click', () => { wk = nextGeneration(wk, WN, WN); wkRender(); });
+  $('wk-reset').addEventListener('click', wkReset);
+  wkReset();
+
   // ---------- Mean-field chart ----------
   const f = (p) => 28 * p ** 3 * (1 - p) ** 5 * (3 - p);
   const MAX = 0.6, L = 44, T = 12, W = 264, H = 244;
@@ -591,7 +911,7 @@ function nextGeneration(cells, cols, rows) {
   }
   const fpLo = root(0.1, 0.25), fpHi = root(0.3, 0.45);
   $('fp-hi').textContent = fpHi.toFixed(2);
-  let dot;
+  let dot, cobweb;
   (function buildChart() {
     const NS = 'http://www.w3.org/2000/svg';
     const svg = $('chart');
@@ -621,12 +941,30 @@ function nextGeneration(cells, cols, rows) {
       d += (i ? 'L' : 'M') + px(p).toFixed(1) + ' ' + py(f(p)).toFixed(1);
     }
     el('path', { class: 'curve', d });
+    cobweb = el('path', { class: 'cobweb', d: '' });
     el('circle', { class: 'fixed', cx: px(fpLo), cy: py(fpLo), r: 4 });
     el('circle', { class: 'fixed', cx: px(fpHi), cy: py(fpHi), r: 4 });
     el('text', { class: 'strong', x: px(fpLo) + 10, y: py(fpLo) + 16 }, 'unstable ' + fpLo.toFixed(2));
     el('text', { class: 'strong', x: px(fpHi) - 10, y: py(fpHi) - 12, 'text-anchor': 'end' }, 'stable ' + fpHi.toFixed(2));
     dot = el('circle', { class: 'you', r: 5, cx: px(0), cy: py(0) });
   })();
+  // Staircase of repeated steps: up to the curve, across to the diagonal, repeat.
+  function drawCobweb(p0) {
+    let p = p0, d = 'M' + px(p).toFixed(1) + ' ' + py(0).toFixed(1);
+    const orbit = [p];
+    for (let i = 0; i < 200; i++) {
+      const q = f(p);
+      if (i < 14) d += 'L' + px(p).toFixed(1) + ' ' + py(q).toFixed(1) + 'L' + px(q).toFixed(1) + ' ' + py(q).toFixed(1);
+      p = q;
+      if (i < 5) orbit.push(p);
+    }
+    cobweb.setAttribute('d', d);
+    $('out-p0').textContent = p0.toFixed(2);
+    $('out-orbit').textContent = orbit.map((v) => v.toFixed(2)).join(' → ') + ' … ' +
+      (p < 0.001 ? 'dies out' : 'settles at ' + p.toFixed(2));
+  }
+  $('rng-p0').addEventListener('input', (e) => drawCobweb(Number(e.target.value)));
+  drawCobweb(Number($('rng-p0').value));
   function moveDot(now, next) {
     if (!dot) return;
     dot.setAttribute('cx', px(Math.min(now, MAX)).toFixed(1));
